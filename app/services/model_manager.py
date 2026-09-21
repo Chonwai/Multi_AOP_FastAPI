@@ -6,6 +6,7 @@ Modified to use CoreAdapter for loading upstream core algorithm models.
 """
 
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 import torch
@@ -16,6 +17,11 @@ from app.utils.exceptions import ModelLoadError
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+def _utc_now_iso() -> str:
+    """Return current UTC time as ISO-8601 string with Z suffix (timezone-safe)."""
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 class ModelManager:
@@ -46,6 +52,7 @@ class ModelManager:
         self._model: Optional[torch.nn.Module] = None
         self._device: Optional[torch.device] = None
         self._model_path: Optional[Path] = None
+        self._loaded_at: Optional[str] = None
         self._load_lock = threading.Lock()
         self._initialized = True
     
@@ -108,6 +115,7 @@ class ModelManager:
                 # No need for manual checkpoint loading or state_dict filtering
                 
                 self._model = model
+                self._loaded_at = _utc_now_iso()
                 
                 logger.info(f"Model loaded successfully via CoreAdapter on {self._device}")
                 return self._model
@@ -142,6 +150,10 @@ class ModelManager:
     def get_model_path(self) -> Optional[Path]:
         """Get the path to the loaded model"""
         return self._model_path
+    
+    def get_loaded_at(self) -> Optional[str]:
+        """Get the ISO-8601 timestamp when the model was loaded (None if not loaded)"""
+        return self._loaded_at
     
     def reload_model(self, model_path: Optional[str] = None, device: Optional[str] = None) -> torch.nn.Module:
         """

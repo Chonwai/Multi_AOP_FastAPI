@@ -2,7 +2,8 @@
 FastAPI application entry point
 """
 
-from datetime import datetime
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -17,13 +18,47 @@ from app.models.response import HealthResponse
 setup_logging()
 logger = get_logger(__name__)
 
-# Initialize FastAPI app
+
+def _utc_now_iso() -> str:
+    """Return current UTC time as ISO-8601 string with Z suffix (timezone-safe)."""
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan: pre-load model on startup, cleanup on shutdown."""
+    logger.info("Starting Multi-AOP FastAPI application")
+    logger.info(f"Environment: {settings.ENVIRONMENT}")
+    logger.info(f"API running on {settings.API_HOST}:{settings.API_PORT}")
+    logger.info(f"Model path: {settings.MODEL_PATH}")
+    logger.info(f"Device: {settings.DEVICE}")
+
+    # Pre-load model on startup (optional, model will be loaded lazily if not done here)
+    try:
+        model_manager = ModelManager()
+        if not model_manager.is_loaded():
+            logger.info("Pre-loading model on startup...")
+            model_manager.load_model()
+            logger.info("Model loaded successfully on startup")
+        else:
+            logger.info("Model already loaded")
+    except Exception as e:
+        logger.warning(f"Failed to pre-load model on startup: {str(e)}")
+        logger.warning("Model will be loaded lazily on first prediction request")
+
+    logger.info("Application startup complete")
+    yield
+    logger.info("Shutting down Multi-AOP FastAPI application")
+
+
+# Initialize FastAPI app (lifespan replaces deprecated on_event)
 app = FastAPI(
     title="Multi-AOP Prediction API",
     description="API for predicting antioxidant peptides using multi-view deep learning",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # Register exception handlers
@@ -40,37 +75,6 @@ app.add_middleware(
 
 # Include API routers
 app.include_router(v1_router)
-
-
-@app.on_event("startup")
-async def startup_event():
-    """Initialize services on application startup"""
-    logger.info("Starting Multi-AOP FastAPI application")
-    logger.info(f"Environment: {settings.ENVIRONMENT}")
-    logger.info(f"API running on {settings.API_HOST}:{settings.API_PORT}")
-    logger.info(f"Model path: {settings.MODEL_PATH}")
-    logger.info(f"Device: {settings.DEVICE}")
-    
-    # Pre-load model on startup (optional, model will be loaded lazily if not done here)
-    try:
-        model_manager = ModelManager()
-        if not model_manager.is_loaded():
-            logger.info("Pre-loading model on startup...")
-            model_manager.load_model()
-            logger.info("Model loaded successfully on startup")
-        else:
-            logger.info("Model already loaded")
-    except Exception as e:
-        logger.warning(f"Failed to pre-load model on startup: {str(e)}")
-        logger.warning("Model will be loaded lazily on first prediction request")
-    
-    logger.info("Application startup complete")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Cleanup on application shutdown"""
-    logger.info("Shutting down Multi-AOP FastAPI application")
 
 
 @app.get("/")
@@ -102,7 +106,7 @@ async def health_check():
         return HealthResponse(
             status=status_value,
             model_loaded=model_loaded,
-            timestamp=datetime.utcnow().isoformat() + "Z",
+            timestamp=_utc_now_iso(),
             environment=settings.ENVIRONMENT,
             message=message
         )
@@ -111,7 +115,7 @@ async def health_check():
         return HealthResponse(
             status="unhealthy",
             model_loaded=False,
-            timestamp=datetime.utcnow().isoformat() + "Z",
+            timestamp=_utc_now_iso(),
             environment=settings.ENVIRONMENT,
             message=f"Health check failed: {str(e)}"
         )

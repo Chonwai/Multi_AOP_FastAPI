@@ -2,7 +2,7 @@
 API v1 routes
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, status
 
 from app.models.request import SinglePredictionRequest, BatchPredictionRequest
@@ -178,13 +178,14 @@ async def get_model_info(
         
         model_path = model_manager.get_model_path()
         device = model_manager.get_device()
+        loaded_at = model_manager.get_loaded_at()
         
         return ModelInfoResponse(
             model_version="1.0.0",
             model_path=str(model_path) if model_path else settings.MODEL_PATH,
             device=str(device) if device else settings.DEVICE,
             seq_length=settings.SEQ_LENGTH,
-            loaded_at=datetime.utcnow().isoformat() + "Z",  # TODO: Store actual load time
+            loaded_at=loaded_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             is_loaded=True
         )
     except Exception as e:

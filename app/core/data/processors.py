@@ -69,25 +69,18 @@ def process_sequence(sequence: str, seq_length: int = 50) -> tuple[torch.Tensor,
     """
     Process a single sequence into model inputs
     
+    DEPRECATED: Use CoreAdapter.process_sequence() instead.
+    This function delegates to the upstream core algorithm via CoreAdapter.
+    
     Args:
         sequence: Amino acid sequence string
         seq_length: Maximum sequence length
     
     Returns:
         Tuple of (sequence_tensor, graph_data)
+    
+    Raises:
+        ValidationError: If the sequence cannot be converted to a valid molecule
     """
-    # Process sequence data
-    sequence_int = aa_to_int(sequence)
-    if len(sequence_int) > seq_length:
-        sequence_int = sequence_int[:seq_length]
-    else:
-        sequence_int = sequence_int + [0] * (seq_length - len(sequence_int))
-    sequence_tensor = torch.tensor(sequence_int, dtype=torch.long)
-
-    # Process graph data
-    smiles = aa_to_smiles(sequence)
-    mol = Chem.MolFromSmiles(smiles)
-    graph_data = mol_to_graph(mol)
-
-    return sequence_tensor, graph_data
+    return _adapter.process_sequence(sequence, seq_length)
 

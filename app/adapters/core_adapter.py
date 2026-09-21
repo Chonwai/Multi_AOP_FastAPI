@@ -68,6 +68,7 @@ from app.adapters.exceptions import (
     DataAdaptationError,
     CoreImportError
 )
+from app.utils.exceptions import ValidationError
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -196,6 +197,7 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
             (序列張量, 圖數據) 元組
         
         Raises:
+            ValidationError: 序列無法轉換為有效分子圖（HTTP 422）
             DataAdaptationError: 數據處理失敗
         """
         try:
@@ -216,15 +218,22 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
             smiles = self.aa_to_smiles(sequence)
             mol = Chem.MolFromSmiles(smiles)
             
-            if mol is not None:
-                graph = self.mol_to_graph(mol)
-            else:
-                # 如果 SMILES 轉換失敗，創建空圖
-                logger.warning(f"Failed to convert sequence to molecule: {sequence[:20]}...")
-                graph = self._create_empty_graph()
+            if mol is None:
+                # 序列無法轉換為有效分子 → 輸入無效，回報 422（而非靜默用空圖預測）
+                msg = f"Sequence cannot be converted to a valid molecule: '{sequence}'"
+                logger.warning(msg)
+                raise ValidationError(
+                    f"Invalid sequence: cannot be converted to a valid molecule. "
+                    f"Sequence: '{sequence}'",
+                    field="sequence"
+                )
+            
+            graph = self.mol_to_graph(mol)
             
             return seq_tensor, graph
             
+        except ValidationError:
+            raise
         except Exception as e:
             logger.error(f"Failed to process sequence: {str(e)}")
             raise DataAdaptationError(
@@ -310,11 +319,19 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
     
     def _create_empty_graph(self) -> Data:
         """
-        創建空圖（用於處理無效分子）
+        [DEPRECATED] 創建空圖（用於處理無效分子）
+        
+        ⚠️ 已棄用：從 P0-2 起，無效分子序列會在 process_sequence 直接
+        拋出 ValidationError（HTTP 422），不再使用空圖靜默預測。
+        此方法僅保留給測試或其他向後相容用途，新程式碼不應呼叫。
         
         Returns:
             空的 PyTorch Geometric Data 對象
         """
+        logger.warning(
+            "_create_empty_graph() is DEPRECATED. Invalid sequences now raise "
+            "ValidationError (HTTP 422) instead of producing empty graphs."
+        )
         return Data(
             x=torch.zeros((1, 12), dtype=torch.float),
             edge_index=torch.zeros((2, 0), dtype=torch.long),

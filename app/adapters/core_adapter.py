@@ -52,14 +52,19 @@ except ImportError as e:
     ) from e
 
 # 修正 xLSTM 在 CPU 環境的後端設定（上游預設為 "cpu"，但 xlstm 僅支援 "vanilla"/"cuda"）
+# 單一來源原則：predict/seq_model_def.py 是唯一模型定義來源，
+# 此處僅在 adapter 層正規化 backend，不修改上游檔案。
 try:
     import seq_model_def as _seq_model_def
     _backend = getattr(_seq_model_def.cfg.slstm_block.slstm, "backend", None)
     if _backend == "cpu":
         _seq_model_def.cfg.slstm_block.slstm.backend = "vanilla"
-except Exception:
-    # 避免影響主流程，必要時由上游或環境修正
-    pass
+        print("[CoreAdapter] Normalized xLSTM sLSTM backend: 'cpu' → 'vanilla'")
+    elif _backend not in ("vanilla", "cuda", None):
+        print(f"[CoreAdapter] WARNING: unexpected xLSTM backend '{_backend}', leaving as-is")
+except Exception as e:
+    # backend 正規化失敗不應靜默吞掉：記錄後繼續，模型載入時會再報錯
+    print(f"[CoreAdapter] WARNING: failed to normalize xLSTM backend: {e}")
 
 # 導入適配器接口
 from app.adapters.interfaces import IPredictorCore, IDataProcessor, IModelInfo

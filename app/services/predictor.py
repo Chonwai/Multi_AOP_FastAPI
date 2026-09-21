@@ -81,7 +81,8 @@ class PredictionService:
             )
             
             # Perform prediction
-            with torch.no_grad():
+            # inference_mode: faster than no_grad and disables autograd entirely
+            with torch.inference_mode():
                 for batch in data_loader:
                     # Move data to device
                     sequences = batch['sequences'].to(device)
@@ -163,7 +164,7 @@ class PredictionService:
             
             # Perform batch prediction
             all_results = []
-            with torch.no_grad():
+            with torch.inference_mode():
                 for batch in data_loader:
                     # Move data to device
                     sequences_tensor = batch['sequences'].to(device)

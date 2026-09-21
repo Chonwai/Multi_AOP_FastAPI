@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/v1", tags=["prediction"])
     summary="Predict single sequence",
     description="Predict whether a single amino acid sequence is an AOP (Antioxidant Peptide)"
 )
-async def predict_single(
+def predict_single(
     request: SinglePredictionRequest,
     prediction_service: PredictionServiceDep
 ) -> SinglePredictionResponse:
@@ -89,7 +89,7 @@ async def predict_single(
     summary="Predict batch of sequences",
     description="Predict whether multiple amino acid sequences are AOPs (Antioxidant Peptides)"
 )
-async def predict_batch(
+def predict_batch(
     request: BatchPredictionRequest,
     prediction_service: PredictionServiceDep
 ) -> BatchPredictionResponse:

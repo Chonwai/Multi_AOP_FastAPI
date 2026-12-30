@@ -1,0 +1,204 @@
+{
+  "artifacts": {
+    "combined_v2_clean.csv": "87683b7c609d0dbcb8883601ff3140d3d2583692bf316a9f081cf60b6c482f05",
+    "external_aop_audit.csv": "339b9ee0d96027848c3d1652f639fb47ae5e46bf07bd331d8058ed12b87934bb",
+    "external_aop_frozen.csv": "5757afbb661f553deb5bf6806dedf23c7b4c626dd841f5a4ca481e1c434087f3",
+    "folds.json": "8786cc23ded5296827f294423e0f5c962f52c69b5929a932f8d71c5a1d4b0509",
+    "identity_clusters.csv": "8aa5ee0efb5182f66ce657a7bd8907eb967bc4226b6ef28b80179d1cdc245e66"
+  },
+  "clean": {
+    "csv": "combined_v2_clean.csv",
+    "negative": 1831,
+    "positive": 1262,
+    "rows": 3093,
+    "sha256": "87683b7c609d0dbcb8883601ff3140d3d2583692bf316a9f081cf60b6c482f05"
+  },
+  "command": ".venv311/bin/python -m reproduce.v2.prepare_data",
+  "conflict_rule": {
+    "alternatives": {
+      "exclude_all_conflicts": {
+        "negative": 1831,
+        "positive": 1262,
+        "total": 3093
+      },
+      "majority_ties_excluded": {
+        "negative": 1832,
+        "positive": 1347,
+        "total": 3179
+      },
+      "majority_ties_negative": {
+        "negative": 1902,
+        "positive": 1347,
+        "total": 3249
+      },
+      "majority_ties_positive": {
+        "negative": 1832,
+        "positive": 1417,
+        "total": 3249
+      }
+    },
+    "description": "Exclude every sequence whose input rows disagree on label; do not infer a label.",
+    "dropped_rows": 402,
+    "dropped_sequences": 156,
+    "policy": "exclude_all_conflicts",
+    "retained": 3093,
+    "source_priority": "not used as primary; undocumented provenance and unstable label flips"
+  },
+  "cv": {
+    "cluster_overlap": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "clusters": 3063,
+    "folds": [
+      {
+        "fold": 0,
+        "overlap": 0,
+        "test_clusters": 613,
+        "test_n": 619,
+        "test_negative": 366,
+        "test_positive": 253,
+        "train_n": 2474
+      },
+      {
+        "fold": 1,
+        "overlap": 0,
+        "test_clusters": 613,
+        "test_n": 619,
+        "test_negative": 366,
+        "test_positive": 253,
+        "train_n": 2474
+      },
+      {
+        "fold": 2,
+        "overlap": 0,
+        "test_clusters": 612,
+        "test_n": 618,
+        "test_negative": 366,
+        "test_positive": 252,
+        "train_n": 2475
+      },
+      {
+        "fold": 3,
+        "overlap": 0,
+        "test_clusters": 613,
+        "test_n": 619,
+        "test_negative": 367,
+        "test_positive": 252,
+        "train_n": 2474
+      },
+      {
+        "fold": 4,
+        "overlap": 0,
+        "test_clusters": 612,
+        "test_n": 618,
+        "test_negative": 366,
+        "test_positive": 252,
+        "train_n": 2475
+      }
+    ],
+    "identity_metric": "1 - levenshtein(a,b)/max(len(a),len(b))",
+    "identity_threshold": "0.90",
+    "leakage_pass": true,
+    "method": "StratifiedGroupKFold(shuffle=True, random_state=42)",
+    "n_splits": 5,
+    "seed": 42
+  },
+  "external": {
+    "audit_csv": "external_aop_audit.csv",
+    "frozen_csv": "external_aop_frozen.csv",
+    "frozen_sha256": "5757afbb661f553deb5bf6806dedf23c7b4c626dd841f5a4ca481e1c434087f3",
+    "gt50": 4,
+    "gt50_sequences": [
+      {
+        "length": 68,
+        "name": "AP01373"
+      },
+      {
+        "length": 57,
+        "name": "FMDB728"
+      },
+      {
+        "length": 53,
+        "name": "FMDB722"
+      },
+      {
+        "length": 52,
+        "name": "FMDB729"
+      }
+    ],
+    "le50": 49,
+    "length_max": 68,
+    "length_min": 11,
+    "overlap_with_combined": 0,
+    "positive": 53,
+    "recall_only": true,
+    "recall_only_reason": "All 53 external labels are 1; accuracy/MCC/ROC-AUC are undefined or uninformative.",
+    "rows": 53,
+    "truncation_handling": "never silent: <=50 subset recall; all-53 windowed recall (window 50, stride 25, end-anchored, max); 4-long N-terminal truncation sensitivity",
+    "unique_names": 53,
+    "unique_sequences": 53
+  },
+  "identity": {
+    "algorithm": "connected_components on pairwise identity >= threshold",
+    "clusters": 3063,
+    "largest": 5,
+    "links": 31,
+    "metric": "normalized_levenshtein",
+    "mixed_label_clusters": 0,
+    "multi_member": 18,
+    "pairs_checked": 97200,
+    "singletons": 3045,
+    "size_distribution": {
+      "1": 3045,
+      "2": 10,
+      "3": 5,
+      "4": 2,
+      "5": 1
+    },
+    "threshold": 0.9
+  },
+  "immutable_inputs": {
+    "combined_path": "data/combined/combined_data.csv",
+    "combined_sha256": "f4ef313fdbd7692a2b0ed5c24e639ef18f3a5369075c474e74ba92ff6a3e6578",
+    "external_path": "final_model/external_aop.csv",
+    "external_sha256": "5757afbb661f553deb5bf6806dedf23c7b4c626dd841f5a4ca481e1c434087f3"
+  },
+  "input": {
+    "conflict_patterns": {
+      "0,0,1": 1,
+      "0,0,1,1": 2,
+      "0,1": 68,
+      "0,1,1": 85
+    },
+    "conflict_rows": 402,
+    "conflict_sequences": 156,
+    "excess_rows": 1986,
+    "multi_row_sequences": 1596,
+    "pure_negative": 1831,
+    "pure_positive": 1262,
+    "pure_sequences": 3093,
+    "raw_label_counts": {
+      "0": 2638,
+      "1": 2597
+    },
+    "rows": 5235,
+    "source_counts": {
+      "AOPP": 2416,
+      "AnOxPP": 1696,
+      "AnOxPePred": 1123
+    },
+    "unique_sequences": 3249
+  },
+  "runtime": {
+    "numpy": "1.26.4",
+    "pandas": "2.3.3",
+    "python": "3.11.9",
+    "rdkit": "2022.09.5",
+    "scikit_learn": "1.8.0"
+  },
+  "schema": "multi-aop-v2-dataset/1"
+}

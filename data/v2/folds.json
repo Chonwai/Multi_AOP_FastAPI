@@ -1,0 +1,63 @@
+{
+  "cluster_overlap": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "clusters": 3063,
+  "folds": [
+    {
+      "fold": 0,
+      "overlap": 0,
+      "test_clusters": 613,
+      "test_n": 619,
+      "test_negative": 366,
+      "test_positive": 253,
+      "train_n": 2474
+    },
+    {
+      "fold": 1,
+      "overlap": 0,
+      "test_clusters": 613,
+      "test_n": 619,
+      "test_negative": 366,
+      "test_positive": 253,
+      "train_n": 2474
+    },
+    {
+      "fold": 2,
+      "overlap": 0,
+      "test_clusters": 612,
+      "test_n": 618,
+      "test_negative": 366,
+      "test_positive": 252,
+      "train_n": 2475
+    },
+    {
+      "fold": 3,
+      "overlap": 0,
+      "test_clusters": 613,
+      "test_n": 619,
+      "test_negative": 367,
+      "test_positive": 252,
+      "train_n": 2474
+    },
+    {
+      "fold": 4,
+      "overlap": 0,
+      "test_clusters": 612,
+      "test_n": 618,
+      "test_negative": 366,
+      "test_positive": 252,
+      "train_n": 2475
+    }
+  ],
+  "identity_metric": "1 - levenshtein(a,b)/max(len(a),len(b))",
+  "identity_threshold": "0.90",
+  "leakage_pass": true,
+  "method": "StratifiedGroupKFold(shuffle=True, random_state=42)",
+  "n_splits": 5,
+  "seed": 42
+}

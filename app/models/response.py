@@ -102,8 +102,10 @@ class ModelInfoResponse(BaseModel):
     """
     model_version: str = Field(..., description="Model version")
     model_path: str = Field(..., description="Path to the model file")
+    model_sha256: str = Field(..., description="SHA-256 checksum of the loaded model file")
     device: str = Field(..., description="Device used for inference (cpu/cuda)")
     seq_length: int = Field(..., description="Maximum sequence length")
+    train_length_range: List[int] = Field(..., description="Inclusive training length range in amino acids")
     loaded_at: str = Field(..., description="Timestamp when model was loaded")
     is_loaded: bool = Field(..., description="Whether model is currently loaded")
     
@@ -112,8 +114,10 @@ class ModelInfoResponse(BaseModel):
             "example": {
                 "model_version": "1.0.0",
                 "model_path": "predict/model/best_model_Oct13.pth",
+                "model_sha256": "f6fe42e27ab48e0d1cc2247d79405136b7a07e1c2469fb1c85f907864be35576",
                 "device": "cpu",
                 "seq_length": 50,
+                "train_length_range": [2, 30],
                 "loaded_at": "2024-12-19T10:00:00Z",
                 "is_loaded": True
             }
@@ -161,5 +165,4 @@ class ErrorResponse(BaseModel):
             }
         }
     }
-
 

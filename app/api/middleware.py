@@ -55,7 +55,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content=ErrorResponse(
-                detail=exc.message,
+                detail="Prediction failed due to an internal error. Please try again later.",
                 error_type="PredictionError",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
             ).model_dump()
@@ -113,4 +113,3 @@ def register_exception_handlers(app: FastAPI) -> None:
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
             ).model_dump()
         )
-

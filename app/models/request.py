@@ -5,29 +5,33 @@ Request models for API endpoints
 from typing import List
 from pydantic import BaseModel, Field, field_validator
 
+from app.config import settings
+from app.utils import validators
+
 
 class SinglePredictionRequest(BaseModel):
     """
     Request model for single sequence prediction
     
     Attributes:
-        sequence: Amino acid sequence string (2-50 characters)
+        sequence: Amino acid sequence string
     """
     sequence: str = Field(
         ...,
-        min_length=2,
-        max_length=50,
-        description="Amino acid sequence to predict (2-50 amino acids)"
+        description="Amino acid sequence to predict"
     )
     
     @field_validator('sequence')
     @classmethod
     def validate_sequence(cls, v: str) -> str:
         """Validate and normalize sequence"""
-        v = v.strip().upper()
-        if not v:
-            raise ValueError("Sequence cannot be empty")
-        return v
+        is_valid, error_msg, normalized = validators.validate_sequence(
+            v,
+            max_length=settings.SEQ_LENGTH,
+        )
+        if not is_valid:
+            raise ValueError(error_msg)
+        return normalized
     
     model_config = {
         "json_schema_extra": {
@@ -43,31 +47,24 @@ class BatchPredictionRequest(BaseModel):
     Request model for batch sequence prediction
     
     Attributes:
-        sequences: List of amino acid sequence strings (1-100 sequences)
+        sequences: List of amino acid sequence strings
     """
     sequences: List[str] = Field(
         ...,
-        min_length=1,
-        max_length=100,
-        description="List of amino acid sequences to predict (1-100 sequences)"
+        description="List of amino acid sequences to predict"
     )
     
     @field_validator('sequences')
     @classmethod
     def validate_sequences(cls, v: List[str]) -> List[str]:
         """Validate and normalize sequences"""
-        if not v:
-            raise ValueError("Sequences list cannot be empty")
-        
-        normalized = []
-        for i, seq in enumerate(v):
-            if not isinstance(seq, str):
-                raise ValueError(f"Sequence at index {i} must be a string")
-            seq = seq.strip().upper()
-            if not seq:
-                raise ValueError(f"Sequence at index {i} cannot be empty")
-            normalized.append(seq)
-        
+        is_valid, error_msg, normalized = validators.validate_sequences(
+            v,
+            max_length=settings.SEQ_LENGTH,
+            max_batch_size=settings.MAX_BATCH_SIZE,
+        )
+        if not is_valid:
+            raise ValueError(error_msg)
         return normalized
     
     model_config = {
@@ -80,5 +77,4 @@ class BatchPredictionRequest(BaseModel):
             }
         }
     }
-
 

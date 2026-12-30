@@ -81,6 +81,7 @@ def create_in_memory_loader(
         x_list = []
         edge_index_list = []
         edge_attr_list = []
+        offset = 0
 
         for i, graph in enumerate(graphs):
             num_nodes = graph.x.size(0)
@@ -90,10 +91,11 @@ def create_in_memory_loader(
             if graph.edge_index.size(1) > 0:
                 # Adjust edge indices for batching
                 edge_index = graph.edge_index.clone()
-                edge_index[0] += sum(g.x.size(0) for g in graphs[:i])
-                edge_index[1] += sum(g.x.size(0) for g in graphs[:i])
+                edge_index[0] += offset
+                edge_index[1] += offset
                 edge_index_list.append(edge_index)
                 edge_attr_list.append(graph.edge_attr)
+            offset += num_nodes
         
         # Combine graph data
         if len(edge_index_list) > 0:
@@ -117,4 +119,3 @@ def create_in_memory_loader(
         }
 
     return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate_fn)
-

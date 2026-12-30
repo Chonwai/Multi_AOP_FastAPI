@@ -57,11 +57,8 @@ class PredictionService:
         """
         try:
             # Validate and normalize sequence
-            from app.utils.validators import validate_sequence
-            
             is_valid, error_msg, normalized_seq = validate_sequence(
                 sequence,
-                min_length=2,
                 max_length=self.seq_length
             )
             
@@ -142,7 +139,6 @@ class PredictionService:
             # Validate sequences
             is_valid, error_msg, normalized_sequences = validate_sequences(
                 sequences,
-                min_length=2,
                 max_length=self.seq_length,
                 max_batch_size=settings.MAX_BATCH_SIZE
             )
@@ -234,4 +230,3 @@ class PredictionService:
             return "medium"
         else:
             return "low"
-

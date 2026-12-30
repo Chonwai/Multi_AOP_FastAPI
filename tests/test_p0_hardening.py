@@ -191,6 +191,57 @@ def test_500_does_not_leak_internal_exception(
 
 
 @pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/api/v1/predict/single", {"sequence": "AC"}),
+        ("/api/v1/predict/batch", {"sequences": ["AC"]}),
+    ],
+)
+def test_model_load_error_returns_503_without_internal_detail(
+    api_app, api_client, monkeypatch, path, payload
+):
+    marker = "SECRET_MODEL_LOAD_DETAIL"
+    secret_path = "/secret/checkpoint/path.pth"
+    manager = ModelManager()
+
+    def _raise_model_load_error():
+        raise ModelLoadError(marker, secret_path)
+
+    monkeypatch.setattr(manager, "get_model", _raise_model_load_error)
+    api_app.dependency_overrides[get_model_manager] = lambda: manager
+
+    response = api_client.post(path, json=payload)
+
+    assert response.status_code == 503
+    assert response.json()["error_type"] == "ModelLoadError"
+    assert marker not in response.text
+    assert secret_path not in response.text
+    assert "Traceback" not in response.text
+
+
+def test_model_load_error_handler_returns_generic_503_and_logs_detail(caplog):
+    marker = "SECRET_INTERNAL_CHECKPOINT_DETAIL"
+    probe_app = FastAPI()
+    register_exception_handlers(probe_app)
+
+    @probe_app.get("/_test/model-load-error")
+    async def _raise_model_load_error():
+        raise ModelLoadError(marker, "SECRET_MODEL_PATH")
+
+    caplog.set_level(logging.ERROR, logger="app.api.middleware")
+    with TestClient(probe_app, raise_server_exceptions=False) as client:
+        response = client.get("/_test/model-load-error")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["error_type"] == "ModelLoadError"
+    assert body["detail"] == "Model is temporarily unavailable. Please try again later."
+    assert marker not in response.text
+    assert "SECRET_MODEL_PATH" not in response.text
+    assert marker in caplog.text
+
+
+@pytest.mark.parametrize(
     ("value", "expected_valid", "expected_normalized"),
     [
         ("AC", True, "AC"),

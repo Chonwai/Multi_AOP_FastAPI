@@ -42,7 +42,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content=ErrorResponse(
-                detail=exc.message,
+                detail="Model is temporarily unavailable. Please try again later.",
                 error_type="ModelLoadError",
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE
             ).model_dump()

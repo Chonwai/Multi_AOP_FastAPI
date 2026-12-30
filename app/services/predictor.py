@@ -10,7 +10,7 @@ import time
 from app.config import settings
 from app.core.data.dataloader import create_in_memory_loader
 from app.services.model_manager import ModelManager
-from app.utils.exceptions import PredictionError, ValidationError
+from app.utils.exceptions import ModelLoadError, PredictionError, ValidationError
 from app.utils.validators import validate_sequence, validate_sequences
 from app.utils.logging_config import get_logger
 
@@ -52,6 +52,7 @@ class PredictionService:
             - is_aop: Boolean indicating if predicted as AOP
         
         Raises:
+            ModelLoadError: If the model is unavailable
             ValidationError: If sequence validation fails
             PredictionError: If prediction fails
         """
@@ -112,6 +113,8 @@ class PredictionService:
             
         except ValidationError:
             raise
+        except ModelLoadError:
+            raise
         except Exception as e:
             logger.error(f"Prediction error for sequence '{sequence[:20]}...': {str(e)}")
             raise PredictionError(str(e), sequence) from e
@@ -130,6 +133,7 @@ class PredictionService:
             - processing_time_seconds: Time taken for prediction
         
         Raises:
+            ModelLoadError: If the model is unavailable
             ValidationError: If batch validation fails
             PredictionError: If prediction fails
         """
@@ -207,6 +211,8 @@ class PredictionService:
             }
             
         except ValidationError:
+            raise
+        except ModelLoadError:
             raise
         except Exception as e:
             logger.error(f"Batch prediction error: {str(e)}")

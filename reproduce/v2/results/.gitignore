@@ -1,0 +1,3 @@
+# Per-fold raw training outputs stay local; aggregated OOF/metrics are committed.
+cv_*_fold*.json
+oof_*_fold*.csv

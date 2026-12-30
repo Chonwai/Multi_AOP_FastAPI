@@ -1,0 +1,5 @@
+# Large model binaries stay local; commit the hash manifest instead.
+*.pt
+*.pth
+*.bin
+*.safetensors

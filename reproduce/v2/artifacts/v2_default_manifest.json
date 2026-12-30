@@ -1,0 +1,52 @@
+{
+  "artifacts": {
+    "v2_default.safetensors": {
+      "bytes": 3001928,
+      "load_safetensors": true,
+      "sha256": "ccd85b99cbb481b30532d683300d50a3dea7392d55ea015e128da7587c4ec9ae",
+      "strict_load": true
+    },
+    "v2_default_state_dict.pt": {
+      "bytes": 3020714,
+      "load_weights_only": true,
+      "sha256": "60b634ff7a81784e5a668ce2194cd3aaaeffe267d93963d428d309bc0b360b28",
+      "strict_load": true
+    }
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.619548544883728
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.5068828046321869
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.47409183621406553
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.4576557207107544
+    }
+  ],
+  "mode": "free_aa",
+  "model": "v2_CombinedModel",
+  "stem": "v2_default",
+  "strict_load_missing_keys": [],
+  "strict_load_unexpected_keys": [],
+  "training": {
+    "batch_size": 128,
+    "elapsed_sec": 206.6,
+    "epochs": 4,
+    "external_used_for_selection": false,
+    "external_used_for_training": false,
+    "learning_rate": 0.0005,
+    "rows": 3093,
+    "seed": 221316,
+    "selection": "all clean rows; fixed epochs; external untouched",
+    "threads": 10,
+    "weight_decay": 0.003
+  }
+}

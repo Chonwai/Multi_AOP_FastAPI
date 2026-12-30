@@ -9,7 +9,7 @@ type-safe configuration management with validation.
 import os
 import threading
 from pathlib import Path
-from typing import List, Literal
+from typing import List, Literal, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator, model_validator
 
@@ -40,14 +40,22 @@ class Settings(BaseSettings):
     
     # CORS Configuration
     CORS_ORIGINS: List[str] = Field(
-        default=["*"],
+        default=["http://localhost:3000", "http://127.0.0.1:3000"],
         description="Allowed CORS origins (comma-separated list or JSON array)"
+    )
+    CORS_ALLOW_CREDENTIALS: bool = Field(
+        default=True,
+        description="Allow credentials on CORS requests"
     )
     
     # Model Configuration
     MODEL_PATH: str = Field(
         default="predict/model/best_model_Oct13.pth",
         description="Path to the trained model file (relative to project root or absolute)"
+    )
+    MODEL_SHA256: Optional[str] = Field(
+        default=None,
+        description="Optional pinned SHA-256 hex digest of the model file"
     )
     DEVICE: Literal["cpu", "cuda"] = Field(
         default="cpu",
@@ -108,6 +116,27 @@ class Settings(BaseSettings):
                 # Comma-separated string
                 return [origin.strip() for origin in v.split(",") if origin.strip()]
         return v
+
+    @field_validator("CORS_ORIGINS")
+    @classmethod
+    def normalize_cors_origins(cls, v: List[str]) -> List[str]:
+        """Trim origins and drop empty entries."""
+        return [origin.strip() for origin in v if origin.strip()]
+
+    @field_validator("MODEL_SHA256")
+    @classmethod
+    def normalize_model_sha256(cls, v: Optional[str]) -> Optional[str]:
+        """Normalize and validate an optional SHA-256 pin."""
+        if v is None:
+            return None
+        value = v.strip().lower()
+        if not value:
+            return None
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise ValueError(
+                "MODEL_SHA256 must be a 64-character hexadecimal SHA-256 digest"
+            )
+        return value
     
     @field_validator("MODEL_PATH")
     @classmethod
@@ -125,6 +154,20 @@ class Settings(BaseSettings):
         if self.MAX_BATCH_SIZE < self.BATCH_SIZE:
             raise ValueError(
                 f"MAX_BATCH_SIZE ({self.MAX_BATCH_SIZE}) must be >= BATCH_SIZE ({self.BATCH_SIZE})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_production_cors(self):
+        """Refuse wildcard CORS with credentials in production."""
+        if (
+            self.ENVIRONMENT == "production"
+            and self.CORS_ALLOW_CREDENTIALS
+            and any(origin == "*" for origin in self.CORS_ORIGINS)
+        ):
+            raise ValueError(
+                "CORS_ORIGINS cannot include wildcard '*' in production "
+                "when CORS credentials are enabled"
             )
         return self
     
@@ -191,4 +234,3 @@ def reload_settings() -> Settings:
 
 # Module-level settings instance (lazy initialization)
 settings = get_settings()
-

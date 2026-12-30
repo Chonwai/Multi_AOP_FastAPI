@@ -15,6 +15,7 @@ Core Adapter - 封裝對上游核心算法的調用
 - Algorithm Engineer (CaiJianxiu) 負責維護 predict/ 目錄
 """
 
+import hashlib
 import sys
 import threading
 from pathlib import Path
@@ -73,10 +74,20 @@ from app.adapters.exceptions import (
     DataAdaptationError,
     CoreImportError
 )
+from app.config import settings
 from app.utils.exceptions import ValidationError
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+def compute_file_sha256(file_path: str | Path) -> str:
+    """Return the lowercase SHA-256 digest of a model file."""
+    digest = hashlib.sha256()
+    with open(file_path, "rb") as model_file:
+        for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
@@ -104,6 +115,7 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
     def __init__(self):
         """初始化適配器"""
         self._model_class = CombinedModel
+        self.last_load_metadata: dict[str, Any] = {}
         logger.info("CoreAdapter initialized successfully")
         logger.info(f"Core algorithm location: {PREDICT_DIR}")
     
@@ -130,12 +142,22 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
         """
         try:
             logger.info(f"Loading model from {model_path} on device {device}")
-            
+            self.last_load_metadata = {}
+
+            actual_sha256 = compute_file_sha256(model_path)
+            expected_sha256 = (settings.MODEL_SHA256 or "").strip().lower() or None
+            if expected_sha256 and actual_sha256 != expected_sha256:
+                raise ModelAdaptationError(
+                    f"Model SHA-256 mismatch: expected {expected_sha256}, got {actual_sha256}",
+                    model_path=model_path,
+                )
+
             # 創建模型實例
             model = self._model_class()
             
-            # 加載 checkpoint
-            checkpoint = torch.load(model_path, map_location=device)
+            # weights_only=False is required: the real checkpoint contains numpy
+            # scalars in val_metrics that torch 2.2.2 cannot unpickle safely.
+            checkpoint = torch.load(model_path, map_location=device, weights_only=False)
             
             # 處理不同的 checkpoint 格式（適配上游可能的格式變化）
             if isinstance(checkpoint, dict):
@@ -149,28 +171,46 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
                 state_dict = checkpoint
                 logger.debug("Loading from state dict directly")
             
-            # 過濾形狀不匹配的權重（CPU backend 可能與 checkpoint 形狀不同）
+            # 先剔除形狀不匹配的權重，再讓 load_state_dict 回報缺失/多餘鍵
             model_state = model.state_dict()
             filtered_state = {}
             skipped_keys = []
             for k, v in state_dict.items():
-                if k in model_state and v.shape == model_state[k].shape:
-                    filtered_state[k] = v
-                else:
+                if k in model_state and getattr(v, "shape", None) != model_state[k].shape:
                     skipped_keys.append(k)
+                else:
+                    filtered_state[k] = v
 
-            if skipped_keys:
+            incompatible = model.load_state_dict(filtered_state, strict=False)
+            missing_keys = list(getattr(incompatible, "missing_keys", []))
+            unexpected_keys = list(getattr(incompatible, "unexpected_keys", []))
+            self.last_load_metadata = {
+                "model_sha256": actual_sha256,
+                "skipped_keys": skipped_keys,
+                "missing_keys": missing_keys,
+                "unexpected_keys": unexpected_keys,
+            }
+
+            if skipped_keys or missing_keys or unexpected_keys:
                 logger.warning(
-                    f"Skipped {len(skipped_keys)} keys due to shape mismatch."
+                    "Checkpoint key anomalies: skipped_keys=%s missing_keys=%s unexpected_keys=%s",
+                    skipped_keys,
+                    missing_keys,
+                    unexpected_keys,
                 )
 
-            # 加載權重（使用 strict=False 以支持部分加載）
-            missing_keys, unexpected_keys = model.load_state_dict(filtered_state, strict=False)
-            
-            if missing_keys:
-                logger.warning(f"Missing keys when loading model: {missing_keys[:5]}...")
-            if unexpected_keys:
-                logger.warning(f"Unexpected keys when loading model: {unexpected_keys[:5]}...")
+            if settings.ENVIRONMENT == "production" and (skipped_keys or missing_keys):
+                logger.error(
+                    "Failing closed on incompatible checkpoint in production: "
+                    "skipped_keys=%s missing_keys=%s",
+                    skipped_keys,
+                    missing_keys,
+                )
+                raise ModelAdaptationError(
+                    "Model checkpoint is incompatible with the current model architecture "
+                    f"in production (skipped_keys={skipped_keys}, missing_keys={missing_keys})",
+                    model_path=model_path,
+                )
             
             # 移動到設備並設置為評估模式
             model.to(device)
@@ -272,7 +312,7 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
         Returns:
             預測輸出張量 (概率)
         """
-        with torch.no_grad():
+        with torch.inference_mode():
             # 上游模型返回：(seq_features, pooled_seq, graph_features, 
             #               fused_features, last_hidden, outputs)
             # 我們只需要最後的 outputs

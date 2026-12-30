@@ -53,7 +53,8 @@ class ModelManager:
         self._device: Optional[torch.device] = None
         self._model_path: Optional[Path] = None
         self._loaded_at: Optional[str] = None
-        self._load_lock = threading.Lock()
+        self._model_sha256: Optional[str] = None
+        self._load_lock = threading.RLock()
         self._initialized = True
     
     def load_model(self, model_path: Optional[str] = None, device: Optional[str] = None) -> torch.nn.Module:
@@ -110,10 +111,12 @@ class ModelManager:
                 # This delegates to predict/aop_def.py CombinedModel
                 adapter = get_core_adapter()
                 model = adapter.load_model(str(model_path), self._device)
+                metadata = getattr(adapter, "last_load_metadata", {}) or {}
                 
                 # Model is already loaded and configured by adapter
                 # No need for manual checkpoint loading or state_dict filtering
                 
+                self._model_sha256 = metadata.get("model_sha256")
                 self._model = model
                 self._loaded_at = _utc_now_iso()
                 
@@ -121,9 +124,16 @@ class ModelManager:
                 return self._model
                 
             except Exception as e:
+                self._model = None
+                self._device = None
+                self._loaded_at = None
+                self._model_sha256 = None
                 error_msg = str(e)
                 logger.error(f"Failed to load model: {error_msg}")
-                raise ModelLoadError(error_msg, str(model_path)) from e
+                raise ModelLoadError(
+                    error_msg,
+                    str(self._model_path) if self._model_path else None,
+                ) from e
     
     def get_model(self) -> torch.nn.Module:
         """
@@ -154,6 +164,10 @@ class ModelManager:
     def get_loaded_at(self) -> Optional[str]:
         """Get the ISO-8601 timestamp when the model was loaded (None if not loaded)"""
         return self._loaded_at
+
+    def get_model_sha256(self) -> Optional[str]:
+        """Get the SHA-256 digest of the loaded model (None if unavailable)"""
+        return self._model_sha256
     
     def reload_model(self, model_path: Optional[str] = None, device: Optional[str] = None) -> torch.nn.Module:
         """
@@ -168,5 +182,7 @@ class ModelManager:
         """
         with self._load_lock:
             self._model = None
+            self._device = None
+            self._loaded_at = None
+            self._model_sha256 = None
             return self.load_model(model_path, device)
-

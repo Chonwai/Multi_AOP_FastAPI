@@ -6,7 +6,7 @@ services:
   - type: web
     name: multi-aop-api
     runtime: docker
-    plan: free  # 使用免費計劃（750小時/月）
+    plan: free  # Q4 未拍板：維持免費計劃；如獲批准才改 starter
     
     # Docker 配置
     dockerfilePath: ./docker/Dockerfile
@@ -30,9 +30,9 @@ services:
       - key: API_PORT
         value: 8000
       
-      # CORS 配置
+      # CORS 配置（Q4 未拍板：部署前必須換成實際前端 origin；先維持具體 localhost 白名單）
       - key: CORS_ORIGINS
-        value: '["*"]'
+        value: '["http://localhost:3000","http://127.0.0.1:3000"]'
       
       # 模型配置
       - key: MODEL_PATH
@@ -64,4 +64,3 @@ services:
     
     # 資源配置（免費計劃）
     # 免費計劃自動配置，無需手動設置
-

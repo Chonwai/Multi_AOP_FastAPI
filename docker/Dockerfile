@@ -117,6 +117,23 @@ COPY predict/ /app/predict/
 # For local development with docker-compose, you can use volume mount instead
 COPY predict/model/ /app/predict/model/
 
+# Optional v2 pure state_dict fetch. With no URL the image stays v1-only and
+# the build is unchanged; with a URL the artifact must match a pinned digest.
+ARG V2_MODEL_URL=""
+ARG V2_MODEL_SHA256=""
+RUN set -eu; \
+    if [ -n "${V2_MODEL_URL}" ]; then \
+        if ! printf '%s' "${V2_MODEL_SHA256}" | grep -Eq '^[0-9a-fA-F]{64}$'; then \
+            echo "ERROR: V2_MODEL_SHA256 must be a 64-character hexadecimal digest when V2_MODEL_URL is set" >&2; \
+            exit 1; \
+        fi; \
+        V2_MODEL_SHA256="$(printf '%s' "${V2_MODEL_SHA256}" | tr 'A-F' 'a-f')"; \
+        mkdir -p /app/reproduce/v2/artifacts; \
+        /opt/conda/envs/app/bin/python -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "${V2_MODEL_URL}" /tmp/v2_default_state_dict.pt; \
+        printf '%s  %s\n' "${V2_MODEL_SHA256}" /tmp/v2_default_state_dict.pt | sha256sum -c -; \
+        mv /tmp/v2_default_state_dict.pt /app/reproduce/v2/artifacts/v2_default_state_dict.pt; \
+    fi
+
 # Set permissions
 RUN chown -R appuser:appuser /app
 

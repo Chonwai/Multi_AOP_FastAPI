@@ -94,6 +94,12 @@ def window_spans(sequence, window: int = SEQ_LENGTH, stride: int = 25) -> list[t
     return [(start, start + window) for start in starts]
 
 
+def sliding_windows(sequence, window: int = SEQ_LENGTH, stride: int = 25) -> list[str]:
+    """Return the window strings matching :func:`window_spans`."""
+    seq = normalize_sequence(sequence)
+    return [seq[start:end] for start, end in window_spans(seq, window, stride)]
+
+
 @lru_cache(maxsize=8192)
 def free_aa_smiles(sequence: str) -> str:
     """Dot-joined free amino-acid SMILES."""

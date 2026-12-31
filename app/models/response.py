@@ -24,7 +24,7 @@ class PredictionResult(BaseModel):
     confidence: Literal["low", "medium", "high"] = Field(..., description="Confidence level")
     is_aop: bool = Field(..., description="Whether the sequence is predicted as AOP")
     model_version: str = Field(
-        default="v1",
+        ...,
         description="Model and encoding track used for this prediction (v1/v2)"
     )
     
@@ -52,7 +52,7 @@ class SinglePredictionResponse(BaseModel):
     confidence: Literal["low", "medium", "high"] = Field(..., description="Confidence level")
     is_aop: bool = Field(..., description="Whether predicted as AOP")
     model_version: str = Field(
-        default="v1",
+        ...,
         description="Model and encoding track used for this prediction (v1/v2)"
     )
     message: str = Field(default="Prediction completed successfully", description="Status message")

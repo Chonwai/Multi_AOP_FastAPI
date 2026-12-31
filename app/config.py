@@ -14,6 +14,20 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field, field_validator, model_validator
 
 
+def _normalize_sha256_digest(value: Optional[str], field_name: str) -> Optional[str]:
+    """Normalize and validate an optional SHA-256 pin."""
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if len(normalized) != 64 or any(c not in "0123456789abcdef" for c in normalized):
+        raise ValueError(
+            f"{field_name} must be a 64-character hexadecimal SHA-256 digest"
+        )
+    return normalized
+
+
 class Settings(BaseSettings):
     """
     Application settings (Singleton pattern via module-level instance)
@@ -56,6 +70,27 @@ class Settings(BaseSettings):
     MODEL_SHA256: Optional[str] = Field(
         default=None,
         description="Optional pinned SHA-256 hex digest of the model file"
+    )
+    MODEL_VERSION: Literal["v1", "v2"] = Field(
+        default="v1",
+        description="Explicit model/encoding track: v1 legacy or v2 state_dict"
+    )
+    V2_MODEL_PATH: str = Field(
+        default="reproduce/v2/artifacts/v2_default_state_dict.pt",
+        description="Path to the v2 pure state_dict artifact"
+    )
+    V2_MODEL_SHA256: Optional[str] = Field(
+        default=None,
+        description="Optional pinned SHA-256 hex digest of the v2 model artifact"
+    )
+    V2_GRAPH_MODE: Literal["free_aa", "peptide_bond"] = Field(
+        default="free_aa",
+        description="Graph construction mode for the v2 track"
+    )
+    V2_MAX_INPUT_LENGTH: int = Field(
+        default=200,
+        ge=50,
+        description="Maximum v2 input length (amino acids); longer inputs use 50-AA windows"
     )
     DEVICE: Literal["cpu", "cuda"] = Field(
         default="cpu",
@@ -127,16 +162,13 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_model_sha256(cls, v: Optional[str]) -> Optional[str]:
         """Normalize and validate an optional SHA-256 pin."""
-        if v is None:
-            return None
-        value = v.strip().lower()
-        if not value:
-            return None
-        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
-            raise ValueError(
-                "MODEL_SHA256 must be a 64-character hexadecimal SHA-256 digest"
-            )
-        return value
+        return _normalize_sha256_digest(v, "MODEL_SHA256")
+
+    @field_validator("V2_MODEL_SHA256")
+    @classmethod
+    def normalize_v2_model_sha256(cls, v: Optional[str]) -> Optional[str]:
+        """Normalize and validate the optional v2 SHA-256 pin."""
+        return _normalize_sha256_digest(v, "V2_MODEL_SHA256")
     
     @field_validator("MODEL_PATH")
     @classmethod
@@ -173,12 +205,21 @@ class Settings(BaseSettings):
     
     def get_model_path(self) -> Path:
         """Get model path as Path object, resolving relative to project root"""
-        model_path = Path(self.MODEL_PATH)
+        configured_path = (
+            self.V2_MODEL_PATH if self.MODEL_VERSION == "v2" else self.MODEL_PATH
+        )
+        model_path = Path(configured_path)
         if not model_path.is_absolute():
             # Resolve relative to project root (where .env or main.py is)
             project_root = Path(__file__).parent.parent
             model_path = project_root / model_path
         return model_path.resolve()
+
+    def get_max_input_length(self) -> int:
+        """Return the configured request-length limit for the active track."""
+        if self.MODEL_VERSION == "v2":
+            return self.V2_MAX_INPUT_LENGTH
+        return self.SEQ_LENGTH
     
     def is_development(self) -> bool:
         """Check if running in development environment"""

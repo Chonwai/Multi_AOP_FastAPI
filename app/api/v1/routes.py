@@ -22,6 +22,14 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["prediction"])
 
 
+def _manager_field(model_manager, getter_name: str, fallback):
+    """Read an optional model-manager field while keeping legacy test doubles working."""
+    getter = getattr(model_manager, getter_name, None)
+    if callable(getter):
+        return getter()
+    return fallback
+
+
 @router.post(
     "/predict/single",
     response_model=SinglePredictionResponse,
@@ -54,6 +62,7 @@ def predict_single(
         probability=result["probability"],
         confidence=result["confidence"],
         is_aop=result["is_aop"],
+        model_version=result.get("model_version", settings.MODEL_VERSION),
         message="Prediction completed successfully"
     )
 
@@ -91,7 +100,8 @@ def predict_batch(
             prediction=r["prediction"],
             probability=r["probability"],
             confidence=r["confidence"],
-            is_aop=r["is_aop"]
+            is_aop=r["is_aop"],
+            model_version=r.get("model_version", result.get("model_version", settings.MODEL_VERSION))
         )
         for r in result["results"]
     ]
@@ -99,7 +109,8 @@ def predict_batch(
     return BatchPredictionResponse(
         total=result["total"],
         results=prediction_results,
-        processing_time_seconds=result["processing_time_seconds"]
+        processing_time_seconds=result["processing_time_seconds"],
+        model_version=result.get("model_version", settings.MODEL_VERSION)
     )
 
 
@@ -134,14 +145,38 @@ async def get_model_info(
     model_path = model_manager.get_model_path()
     device = model_manager.get_device()
     loaded_at = model_manager.get_loaded_at()
+    model_version = _manager_field(
+        model_manager, "get_model_version", settings.MODEL_VERSION
+    )
+    encoding_version = _manager_field(
+        model_manager, "get_encoding_version", model_version
+    )
+    graph_mode = _manager_field(
+        model_manager,
+        "get_graph_mode",
+        "free_aa" if model_version == "v1" else settings.V2_GRAPH_MODE,
+    )
+    max_input_length = _manager_field(
+        model_manager,
+        "get_max_input_length",
+        settings.SEQ_LENGTH if model_version == "v1" else settings.V2_MAX_INPUT_LENGTH,
+    )
+    seq_length = _manager_field(
+        model_manager,
+        "get_seq_length",
+        50 if model_version == "v2" else settings.SEQ_LENGTH,
+    )
 
     return ModelInfoResponse(
-        model_version="1.0.0",
-        model_path=str(model_path) if model_path else settings.MODEL_PATH,
+        model_version=model_version,
+        model_path=str(model_path) if model_path else str(settings.get_model_path()),
         model_sha256=model_manager.get_model_sha256(),
         device=str(device) if device else settings.DEVICE,
-        seq_length=settings.SEQ_LENGTH,
+        seq_length=seq_length,
         train_length_range=[2, 30],
         loaded_at=loaded_at or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        is_loaded=True
+        is_loaded=True,
+        encoding_version=encoding_version,
+        max_input_length=max_input_length,
+        graph_mode=graph_mode,
     )

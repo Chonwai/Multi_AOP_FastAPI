@@ -23,6 +23,10 @@ class PredictionResult(BaseModel):
     probability: float = Field(..., ge=0.0, le=1.0, description="Prediction probability")
     confidence: Literal["low", "medium", "high"] = Field(..., description="Confidence level")
     is_aop: bool = Field(..., description="Whether the sequence is predicted as AOP")
+    model_version: str = Field(
+        default="v1",
+        description="Model and encoding track used for this prediction (v1/v2)"
+    )
     
     model_config = {
         "json_schema_extra": {
@@ -31,7 +35,8 @@ class PredictionResult(BaseModel):
                 "prediction": 1,
                 "probability": 0.85,
                 "confidence": "high",
-                "is_aop": True
+                "is_aop": True,
+                "model_version": "v1"
             }
         }
     }
@@ -46,6 +51,10 @@ class SinglePredictionResponse(BaseModel):
     probability: float = Field(..., ge=0.0, le=1.0, description="Prediction probability")
     confidence: Literal["low", "medium", "high"] = Field(..., description="Confidence level")
     is_aop: bool = Field(..., description="Whether predicted as AOP")
+    model_version: str = Field(
+        default="v1",
+        description="Model and encoding track used for this prediction (v1/v2)"
+    )
     message: str = Field(default="Prediction completed successfully", description="Status message")
     
     model_config = {
@@ -56,6 +65,7 @@ class SinglePredictionResponse(BaseModel):
                 "probability": 0.85,
                 "confidence": "high",
                 "is_aop": True,
+                "model_version": "v1",
                 "message": "Prediction completed successfully"
             }
         }
@@ -69,6 +79,10 @@ class BatchPredictionResponse(BaseModel):
     total: int = Field(..., ge=0, description="Total number of sequences processed")
     results: List[PredictionResult] = Field(..., description="List of prediction results")
     processing_time_seconds: float = Field(..., ge=0.0, description="Time taken for prediction in seconds")
+    model_version: str = Field(
+        default="v1",
+        description="Model and encoding track used for this batch (v1/v2)"
+    )
     
     model_config = {
         "json_schema_extra": {
@@ -80,17 +94,20 @@ class BatchPredictionResponse(BaseModel):
                         "prediction": 1,
                         "probability": 0.85,
                         "confidence": "high",
-                        "is_aop": True
+                        "is_aop": True,
+                        "model_version": "v1"
                     },
                     {
                         "sequence": "ACDEFGHIKLMNPQRSTVWY",
                         "prediction": 0,
                         "probability": 0.23,
                         "confidence": "low",
-                        "is_aop": False
+                        "is_aop": False,
+                        "model_version": "v1"
                     }
                 ],
-                "processing_time_seconds": 2.5
+                "processing_time_seconds": 2.5,
+                "model_version": "v1"
             }
         }
     }
@@ -108,18 +125,24 @@ class ModelInfoResponse(BaseModel):
     train_length_range: List[int] = Field(..., description="Inclusive training length range in amino acids")
     loaded_at: str = Field(..., description="Timestamp when model was loaded")
     is_loaded: bool = Field(..., description="Whether model is currently loaded")
+    encoding_version: str = Field(default="v1", description="Encoding version bound to the loaded model")
+    max_input_length: int = Field(default=50, description="Maximum accepted request length for the active track")
+    graph_mode: str = Field(default="free_aa", description="Molecular graph mode for the active track")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "model_version": "1.0.0",
+                "model_version": "v1",
                 "model_path": "predict/model/best_model_Oct13.pth",
                 "model_sha256": "f6fe42e27ab48e0d1cc2247d79405136b7a07e1c2469fb1c85f907864be35576",
                 "device": "cpu",
                 "seq_length": 50,
                 "train_length_range": [2, 30],
                 "loaded_at": "2024-12-19T10:00:00Z",
-                "is_loaded": True
+                "is_loaded": True,
+                "encoding_version": "v1",
+                "max_input_length": 50,
+                "graph_mode": "free_aa"
             }
         }
     }
@@ -165,4 +188,3 @@ class ErrorResponse(BaseModel):
             }
         }
     }
-

@@ -9,6 +9,16 @@ from app.config import settings
 from app.utils import validators
 
 
+def _max_sequence_length() -> int:
+    """Return the active track's request-length limit."""
+    getter = getattr(settings, "get_max_input_length", None)
+    if callable(getter):
+        return int(getter())
+    if getattr(settings, "MODEL_VERSION", "v1") == "v2":
+        return int(getattr(settings, "V2_MAX_INPUT_LENGTH", 200))
+    return int(settings.SEQ_LENGTH)
+
+
 class SinglePredictionRequest(BaseModel):
     """
     Request model for single sequence prediction
@@ -27,7 +37,7 @@ class SinglePredictionRequest(BaseModel):
         """Validate and normalize sequence"""
         is_valid, error_msg, normalized = validators.validate_sequence(
             v,
-            max_length=settings.SEQ_LENGTH,
+            max_length=_max_sequence_length(),
         )
         if not is_valid:
             raise ValueError(error_msg)
@@ -60,7 +70,7 @@ class BatchPredictionRequest(BaseModel):
         """Validate and normalize sequences"""
         is_valid, error_msg, normalized = validators.validate_sequences(
             v,
-            max_length=settings.SEQ_LENGTH,
+            max_length=_max_sequence_length(),
             max_batch_size=settings.MAX_BATCH_SIZE,
         )
         if not is_valid:
@@ -77,4 +87,3 @@ class BatchPredictionRequest(BaseModel):
             }
         }
     }
-

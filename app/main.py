@@ -30,7 +30,8 @@ async def lifespan(app: FastAPI):
     logger.info("Starting Multi-AOP FastAPI application")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
     logger.info(f"API running on {settings.API_HOST}:{settings.API_PORT}")
-    logger.info(f"Model path: {settings.MODEL_PATH}")
+    logger.info(f"Model version: {settings.MODEL_VERSION}")
+    logger.info(f"Model path: {settings.get_model_path()}")
     logger.info(f"Device: {settings.DEVICE}")
 
     # Pre-load model on startup (optional, model will be loaded lazily if not done here)

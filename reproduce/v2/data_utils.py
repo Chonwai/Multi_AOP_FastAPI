@@ -1,5 +1,6 @@
 """Dataset, encoding, and prediction helpers for v2 and v1 baselines."""
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ V1_AA_ORDER = "ARNDCEQGHILKMFPSTWYV"
 V1_AA_TO_INDEX = {aa: idx for idx, aa in enumerate(V1_AA_ORDER)}
 V1_AA_TO_SMILES = dict(AA_TO_SMILES)
 V1_AA_TO_SMILES["I"] = V1_AA_TO_SMILES["L"]
+V1_PREDICT_SHA256 = "f6fe42e27ab48e0d1cc2247d79405136b7a07e1c2469fb1c85f907864be35576"
 
 
 def encode_sequence_v1(sequence, seq_length=50, truncate=True):
@@ -150,7 +152,22 @@ def convert_v1_state_dict(state_dict):
     return converted
 
 
-def load_v1_model(checkpoint_path, device="cpu"):
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_v1_model(checkpoint_path, device="cpu", expected_sha256=V1_PREDICT_SHA256):
+    """Load v1 only after its pinned SHA-256 matches, before unpickling."""
+    actual_sha256 = sha256_file(checkpoint_path)
+    if actual_sha256 != expected_sha256:
+        raise ValueError(
+            "v1 checkpoint SHA-256 mismatch: "
+            f"expected {expected_sha256}, got {actual_sha256}"
+        )
     ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     state_dict = convert_v1_state_dict(ckpt["model_state_dict"])
     model = CombinedModel()

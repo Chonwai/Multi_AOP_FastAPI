@@ -24,7 +24,7 @@ from reproduce.v2.model_def import CombinedModel
 FASTAPI_ROOT = Path(__file__).resolve().parents[2]
 RESULTS_DIR = FASTAPI_ROOT / "reproduce/v2/results"
 
-EPOCHS = 5
+EPOCHS = 4
 BATCH_SIZE = 128
 LEARNING_RATE = 5e-4
 WEIGHT_DECAY = 3e-3

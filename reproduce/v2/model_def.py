@@ -1,9 +1,13 @@
 """CPU-compatible copy of the v1 CombinedModel architecture.
 
-Weights and state_dict keys are identical to v1 ``predict/aop_def.py``.  The
-only runtime change is the xLSTM sLSTM backend: v1 hardcodes ``"cpu"``, which
-xlstm 2.0.2 rejects on this host, so v2 uses the supported ``"vanilla"``
-backend.  Architecture and parameter shapes are otherwise unchanged.
+The 84 state_dict keys are identical to v1 ``predict/aop_def.py``.  Two sLSTM
+``_recurrent_kernel_`` tensors differ in layout: v1 stores ``(4, 32, 128)``
+and the vanilla backend stores ``(4, 128, 32)``; ``convert_v1_state_dict``
+performs the documented conversion when loading a v1 checkpoint.  The only
+other runtime change is the xLSTM sLSTM backend: v1 hardcodes ``"cpu"``,
+which xlstm 2.0.2 rejects on this host, so v2 uses the supported
+``"vanilla"`` backend.  Architecture and remaining parameter shapes are
+unchanged.
 """
 
 import torch

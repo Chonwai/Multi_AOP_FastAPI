@@ -27,10 +27,13 @@ only; no `app/`, `predict/`, `final_model/`, `tests/`, `render.yaml`, or
 ## 2. What was trained and how
 
 - Architecture: the v1 `CombinedModel` (xLSTM + MPNN + hierarchical fusion),
-  with identical state_dict keys and parameter shapes. A CPU-compatible copy
-  is in `reproduce/v2/model_def.py`. The only runtime difference is the xLSTM
-  sLSTM backend: v1 hardcodes `"cpu"`, which `xlstm 2.0.2` rejects on this
-  host; v2 uses the supported `"vanilla"` backend.
+  with identical 84 state_dict keys. Parameter shapes match except the two
+  sLSTM `_recurrent_kernel_` tensors: v1 stores `(4, 32, 128)` and v2 stores
+  `(4, 128, 32)`; §4 documents the CUDA-to-vanilla backend-layout conversion.
+  A CPU-compatible copy is in `reproduce/v2/model_def.py`. The only runtime
+  difference is the xLSTM sLSTM backend: v1 hardcodes `"cpu"`, which
+  `xlstm 2.0.2` rejects on this host; v2 uses the supported `"vanilla"`
+  backend.
 - v2 training data: `data/v2/combined_v2_clean.csv`, 3,093 rows
   (1,262 positive / 1,831 negative), all 156 conflict sequences excluded.
 - 5-CV: the t3 identity-grouped folds, zero cluster overlap in every fold.
@@ -77,10 +80,11 @@ exceeds v1 on Accuracy, MCC, PR-AUC, and ROC-AUC, so the gate passes even with
 that caveat.
 
 v1 was evaluated with v1 encoding (A=0, I=L) and a CPU-compatible conversion
-of its CUDA-backend sLSTM recurrent kernels into the vanilla layout. Strict
-state_dict loading succeeds. No CUDA host was available, so exact numerical
-equivalence to a CUDA run was not independently checked; this is a residual
-risk for the v1 reference numbers.
+of its two CUDA-backend sLSTM `_recurrent_kernel_` tensors from `(4, 32, 128)`
+into the vanilla layout `(4, 128, 32)`. Strict state_dict loading succeeds.
+No CUDA host was available, so exact numerical equivalence to a CUDA run was
+not independently checked; this is a residual risk for the v1 reference
+numbers.
 
 ## 5. Ablation: free-AA vs peptide-bond SMILES
 
@@ -169,7 +173,7 @@ is 0.3023. The evaluation reports both views explicitly.
 | Command | Exit | Result |
 |---|---:|---|
 | `Multi_AOP_FastAPI/.venv311/bin/python Multi_AOP_FastAPI/reproduce/v2/verify_v2.py` | 0 | End-to-end data/leakage/artifact/metrics/external checks; see output below |
-| `Multi_AOP_FastAPI/.venv311/bin/python -m unittest discover -s Multi_AOP_FastAPI/reproduce/v2/tests -v` | 0 | 14 tests OK |
+| `Multi_AOP_FastAPI/.venv311/bin/python -m unittest discover -s Multi_AOP_FastAPI/reproduce/v2/tests -v` | 0 | 16 tests OK |
 | `git -C Multi_AOP_FastAPI diff --cached --name-only` | 0 | Only the two pre-existing `.pth` pointers remain staged |
 | `cd Multi_AOP_FastAPI && .venv311/bin/python -m reproduce.v2.evaluate_v2` | 0 | Wrote `cv_metrics.json`, `cv_summary.csv`, `calibration.csv`, calibration plot |
 | `cd Multi_AOP_FastAPI && .venv311/bin/python -m reproduce.v2.evaluate_external --mode free_aa --artifact v2_default_state_dict.pt` | 0 | Wrote `external_metrics.json`, `external_predictions.csv` |
@@ -189,7 +193,10 @@ T09 commits:
 - `e343a9c` `feat: add clean v2 dataset and sequence encoding`
 - `74ee145` `docs: record v2 data audit and encoding protocol`
 - `1532c28` `feat: train and evaluate leakage-free v2 model`
-- t4 report/proposal commit (this file + `coreadapter_dual_track_proposal.md`)
+- `6d2830d` `docs: report v2 evaluation and dual-track proposal`
+- t7 repair commit: enforce the v1 checkpoint SHA-256 before unpickling,
+  correct the 84-key/two-kernel wording, set the CV epoch default to 4, and
+  add the fail-closed loader regression test
 
 `e343a9c` has 11 files / 7,435 insertions because it includes six generated
 data artifacts (6,158 lines); code and tests are ~1,277 lines. `1532c28` has
@@ -197,8 +204,8 @@ data artifacts (6,158 lines); code and tests are ~1,277 lines. `1532c28` has
 (9,282 lines) and two large metrics JSON files (~3,702 lines); implementation
 and verification scripts are ~1,100 lines. These generated artifacts are the
 required evaluation evidence, not app changes. Both commits are path-scoped;
-neither includes outside-scope files or weight binaries. Total T09 commits
-stay at four.
+neither includes outside-scope files or weight binaries. Total T09 commits:
+five (four delivery commits plus one mandatory review-repair commit).
 
 ## 11. CR-D1..D7 self-audit
 
@@ -210,7 +217,7 @@ Author mirror self-audit only; t5/t6 remain independent.
 | CR-D2 Architecture | 15% | PASS (self-audit) | v2 model duplicates only the CPU-compatible architecture; training/evaluation separated; artifacts are pure state_dict/safetensors; no circular imports. |
 | CR-D3 DB/ORM Schema | 15% | N/A | No DB/ORM/schema changes. |
 | CR-D4 Cross-Module | 15% | PASS (self-audit) | v1 `predict/` untouched; v1 checkpoint converted only in-memory for baseline evaluation; no app changes. |
-| CR-D5 Security/OWASP | 20% | PASS (self-audit) | `weights_only=True` for v2 artifacts; v1 checkpoint loaded with `weights_only=False` only after SHA-256 pinning; hashes fail closed; no network/user-controlled paths. |
+| CR-D5 Security/OWASP | 20% | PASS (self-audit) | `weights_only=True` for v2 artifacts; `load_v1_model` enforces the pinned SHA-256 before `weights_only=False` unpickling and fails closed on mismatch; regression test added; no network/user-controlled paths. |
 | CR-D6 Performance | 10% | PASS (self-audit) | CPU training ~23.5 min for all 10 CV models; final model 206.6 s; inference is small; no new dependency. |
 | CR-D7 Design Pattern | 5% | PASS (self-audit) | Shared metrics/data helpers; one model definition; no speculative abstraction; generated artifacts kept separately with local ignore. |
 

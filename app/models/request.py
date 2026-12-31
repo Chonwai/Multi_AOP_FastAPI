@@ -2,7 +2,7 @@
 Request models for API endpoints
 """
 
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
@@ -29,6 +29,10 @@ class SinglePredictionRequest(BaseModel):
     sequence: str = Field(
         ...,
         description="Amino acid sequence to predict"
+    )
+    save: bool = Field(
+        default=True,
+        description="Persist the run when the caller is authenticated"
     )
     
     @field_validator('sequence')
@@ -63,6 +67,27 @@ class BatchPredictionRequest(BaseModel):
         ...,
         description="List of amino acid sequences to predict"
     )
+    save: bool = Field(
+        default=True,
+        description="Persist the run when the caller is authenticated"
+    )
+    title: Optional[str] = Field(
+        default=None,
+        description="Optional run title (max 200 characters)"
+    )
+
+    @field_validator('title')
+    @classmethod
+    def validate_title(cls, v: Optional[str]) -> Optional[str]:
+        """Trim the optional title; reject overlong titles using a constant."""
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            return None
+        if len(stripped) > 200:
+            raise ValueError("Title must be at most 200 characters")
+        return stripped
     
     @field_validator('sequences')
     @classmethod

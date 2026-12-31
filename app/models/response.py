@@ -2,7 +2,7 @@
 Response models for API endpoints
 """
 
-from typing import List, Literal
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 from datetime import datetime
 
@@ -26,6 +26,18 @@ class PredictionResult(BaseModel):
     model_version: str = Field(
         ...,
         description="Model and encoding track used for this prediction (v1/v2)"
+    )
+    is_out_of_domain: bool = Field(
+        default=False,
+        description="True when the sequence length exceeds the 30-AA training range"
+    )
+    known_dataset_hit: Optional[str] = Field(
+        default=None,
+        description="Known dataset provenance (filled by later releases)"
+    )
+    descriptors: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Physicochemical descriptors (filled by later releases)"
     )
     
     model_config = {
@@ -56,6 +68,26 @@ class SinglePredictionResponse(BaseModel):
         description="Model and encoding track used for this prediction (v1/v2)"
     )
     message: str = Field(default="Prediction completed successfully", description="Status message")
+    run_id: Optional[str] = Field(
+        default=None,
+        description="Persisted run id, or an ephemeral id for guest/unsaved predictions"
+    )
+    persisted: bool = Field(
+        default=False,
+        description="True only when the run was written to the server database"
+    )
+    is_out_of_domain: bool = Field(
+        default=False,
+        description="True when the sequence length exceeds the 30-AA training range"
+    )
+    known_dataset_hit: Optional[str] = Field(
+        default=None,
+        description="Known dataset provenance (filled by later releases)"
+    )
+    descriptors: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Physicochemical descriptors (filled by later releases)"
+    )
     
     model_config = {
         "json_schema_extra": {
@@ -82,6 +114,14 @@ class BatchPredictionResponse(BaseModel):
     model_version: str = Field(
         default="v1",
         description="Model and encoding track used for this batch (v1/v2)"
+    )
+    run_id: Optional[str] = Field(
+        default=None,
+        description="Persisted run id, or an ephemeral id for guest/unsaved predictions"
+    )
+    persisted: bool = Field(
+        default=False,
+        description="True only when the run was written to the server database"
     )
     
     model_config = {

@@ -98,7 +98,8 @@ def register_exception_handlers(app: FastAPI) -> None:
                 detail=str(exc.detail),
                 error_type="HTTPException",
                 status_code=exc.status_code
-            ).model_dump()
+            ).model_dump(),
+            headers=getattr(exc, "headers", None)
         )
     
     @app.exception_handler(Exception)

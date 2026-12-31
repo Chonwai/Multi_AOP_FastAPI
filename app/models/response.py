@@ -33,11 +33,19 @@ class PredictionResult(BaseModel):
     )
     known_dataset_hit: Optional[str] = Field(
         default=None,
-        description="Known dataset provenance (filled by later releases)"
+        description=(
+            "Known benchmark hit: 'combined:0' or 'combined:1' for a consistent "
+            "label, 'CONFLICT' when both labels exist, or null when absent or "
+            "the benchmark index is unavailable"
+        )
     )
     descriptors: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Physicochemical descriptors (filled by later releases)"
+        description=(
+            "Computed physicochemical metrics for the sequence: molecular "
+            "weight, pI, net charge at pH 7.4, GRAVY, aromaticity, instability "
+            "index, aliphatic index, hydrophobic moment, and 20-AA counts"
+        )
     )
     
     model_config = {
@@ -82,11 +90,19 @@ class SinglePredictionResponse(BaseModel):
     )
     known_dataset_hit: Optional[str] = Field(
         default=None,
-        description="Known dataset provenance (filled by later releases)"
+        description=(
+            "Known benchmark hit: 'combined:0' or 'combined:1' for a consistent "
+            "label, 'CONFLICT' when both labels exist, or null when absent or "
+            "the benchmark index is unavailable"
+        )
     )
     descriptors: Optional[Dict[str, Any]] = Field(
         default=None,
-        description="Physicochemical descriptors (filled by later releases)"
+        description=(
+            "Computed physicochemical metrics for the sequence: molecular "
+            "weight, pI, net charge at pH 7.4, GRAVY, aromaticity, instability "
+            "index, aliphatic index, hydrophobic moment, and 20-AA counts"
+        )
     )
     
     model_config = {

@@ -18,6 +18,7 @@ Core Adapter - 封裝對上游核心算法的調用
 import hashlib
 import sys
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Tuple, Any, List, Optional
 import torch
@@ -75,10 +76,50 @@ from app.adapters.exceptions import (
     CoreImportError
 )
 from app.config import settings
+from app.core.data import v2_encoding
 from app.utils.exceptions import ValidationError
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Explicit model/encoding contract for one track."""
+
+    version: str
+    encoding_version: str
+    graph_mode: str
+    load_mode: str
+    strict_load: bool
+
+
+def resolve_model_spec(settings_obj: Any = None, version: Optional[str] = None) -> ModelSpec:
+    """Resolve the selected track from explicit config, never from file names."""
+    configured = settings_obj if settings_obj is not None else settings
+    selected = version or getattr(configured, "MODEL_VERSION", "v1")
+    if selected == "v1":
+        return ModelSpec(
+            version="v1",
+            encoding_version="v1",
+            graph_mode="free_aa",
+            load_mode="v1_checkpoint",
+            strict_load=False,
+        )
+    if selected == "v2":
+        graph_mode = getattr(configured, "V2_GRAPH_MODE", "free_aa")
+        if graph_mode not in v2_encoding.SMILES_MODES:
+            raise ModelAdaptationError(
+                f"Unsupported V2_GRAPH_MODE: {graph_mode!r}; expected {v2_encoding.SMILES_MODES}"
+            )
+        return ModelSpec(
+            version="v2",
+            encoding_version="v2",
+            graph_mode=graph_mode,
+            load_mode="v2_state_dict",
+            strict_load=True,
+        )
+    raise ModelAdaptationError(f"Unsupported MODEL_VERSION: {selected!r}")
 
 
 def compute_file_sha256(file_path: str | Path) -> str:
@@ -115,15 +156,27 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
     def __init__(self):
         """初始化適配器"""
         self._model_class = CombinedModel
+        self._active_spec: Optional[ModelSpec] = None
         self.last_load_metadata: dict[str, Any] = {}
         logger.info("CoreAdapter initialized successfully")
         logger.info(f"Core algorithm location: {PREDICT_DIR}")
+
+    def get_active_spec(self) -> ModelSpec:
+        """Return the spec for the loaded model, or the configured track before load."""
+        if self._active_spec is not None:
+            return self._active_spec
+        return resolve_model_spec(settings)
     
     # ============================================================
     # IPredictorCore 接口實現
     # ============================================================
     
-    def load_model(self, model_path: str, device: torch.device) -> torch.nn.Module:
+    def load_model(
+        self,
+        model_path: str,
+        device: torch.device,
+        model_version: Optional[str] = None,
+    ) -> torch.nn.Module:
         """
         加載模型 - 適配上游的模型加載邏輯
         
@@ -143,79 +196,154 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
         try:
             logger.info(f"Loading model from {model_path} on device {device}")
             self.last_load_metadata = {}
+            spec = resolve_model_spec(settings, model_version)
+            environment = getattr(settings, "ENVIRONMENT", "development")
 
+            if spec.version == "v1":
+                expected_sha256 = (
+                    (getattr(settings, "MODEL_SHA256", None) or "").strip().lower() or None
+                )
+                actual_sha256 = compute_file_sha256(model_path)
+                if expected_sha256 and actual_sha256 != expected_sha256:
+                    raise ModelAdaptationError(
+                        f"Model SHA-256 mismatch: expected {expected_sha256}, got {actual_sha256}",
+                        model_path=model_path,
+                    )
+
+                # 創建模型實例
+                model = self._model_class()
+
+                # weights_only=False is required: the real checkpoint contains numpy
+                # scalars in val_metrics that torch 2.2.2 cannot unpickle safely.
+                checkpoint = torch.load(model_path, map_location=device, weights_only=False)
+
+                # 處理不同的 checkpoint 格式（適配上游可能的格式變化）
+                if isinstance(checkpoint, dict):
+                    if 'model_state_dict' in checkpoint:
+                        state_dict = checkpoint['model_state_dict']
+                        logger.debug("Loading from checkpoint with 'model_state_dict' key")
+                    else:
+                        state_dict = checkpoint
+                        logger.debug("Loading from checkpoint dictionary")
+                else:
+                    state_dict = checkpoint
+                    logger.debug("Loading from state dict directly")
+
+                # 先剔除形狀不匹配的權重，再讓 load_state_dict 回報缺失/多餘鍵
+                model_state = model.state_dict()
+                filtered_state = {}
+                skipped_keys = []
+                for k, v in state_dict.items():
+                    if k in model_state and getattr(v, "shape", None) != model_state[k].shape:
+                        skipped_keys.append(k)
+                    else:
+                        filtered_state[k] = v
+
+                incompatible = model.load_state_dict(filtered_state, strict=False)
+                missing_keys = list(getattr(incompatible, "missing_keys", []))
+                unexpected_keys = list(getattr(incompatible, "unexpected_keys", []))
+                self.last_load_metadata = {
+                    "model_version": "v1",
+                    "model_sha256": actual_sha256,
+                    "encoding_version": "v1",
+                    "graph_mode": "free_aa",
+                    "strict_load": False,
+                    "skipped_keys": skipped_keys,
+                    "missing_keys": missing_keys,
+                    "unexpected_keys": unexpected_keys,
+                }
+
+                if skipped_keys or missing_keys or unexpected_keys:
+                    logger.warning(
+                        "Checkpoint key anomalies: skipped_keys=%s missing_keys=%s unexpected_keys=%s",
+                        skipped_keys,
+                        missing_keys,
+                        unexpected_keys,
+                    )
+
+                if environment == "production" and (skipped_keys or missing_keys):
+                    logger.error(
+                        "Failing closed on incompatible checkpoint in production: "
+                        "skipped_keys=%s missing_keys=%s",
+                        skipped_keys,
+                        missing_keys,
+                    )
+                    raise ModelAdaptationError(
+                        "Model checkpoint is incompatible with the current model architecture "
+                        f"in production (skipped_keys={skipped_keys}, missing_keys={missing_keys})",
+                        model_path=model_path,
+                    )
+
+                # 移動到設備並設置為評估模式
+                model.to(device)
+                model.eval()
+                self._active_spec = spec
+
+                logger.info("Model loaded successfully")
+                return model
+
+            expected_sha256 = (
+                (getattr(settings, "V2_MODEL_SHA256", None) or "").strip().lower() or None
+            )
+            if environment == "production" and not expected_sha256:
+                raise ModelAdaptationError(
+                    "V2_MODEL_SHA256 must be configured for MODEL_VERSION=v2 in production",
+                    model_path=model_path,
+                )
             actual_sha256 = compute_file_sha256(model_path)
-            expected_sha256 = (settings.MODEL_SHA256 or "").strip().lower() or None
             if expected_sha256 and actual_sha256 != expected_sha256:
                 raise ModelAdaptationError(
                     f"Model SHA-256 mismatch: expected {expected_sha256}, got {actual_sha256}",
                     model_path=model_path,
                 )
 
-            # 創建模型實例
             model = self._model_class()
-            
-            # weights_only=False is required: the real checkpoint contains numpy
-            # scalars in val_metrics that torch 2.2.2 cannot unpickle safely.
-            checkpoint = torch.load(model_path, map_location=device, weights_only=False)
-            
-            # 處理不同的 checkpoint 格式（適配上游可能的格式變化）
-            if isinstance(checkpoint, dict):
-                if 'model_state_dict' in checkpoint:
-                    state_dict = checkpoint['model_state_dict']
-                    logger.debug("Loading from checkpoint with 'model_state_dict' key")
-                else:
-                    state_dict = checkpoint
-                    logger.debug("Loading from checkpoint dictionary")
-            else:
-                state_dict = checkpoint
-                logger.debug("Loading from state dict directly")
-            
-            # 先剔除形狀不匹配的權重，再讓 load_state_dict 回報缺失/多餘鍵
-            model_state = model.state_dict()
-            filtered_state = {}
-            skipped_keys = []
-            for k, v in state_dict.items():
-                if k in model_state and getattr(v, "shape", None) != model_state[k].shape:
-                    skipped_keys.append(k)
-                else:
-                    filtered_state[k] = v
+            checkpoint = torch.load(model_path, map_location=device, weights_only=True)
+            if not isinstance(checkpoint, dict):
+                raise ModelAdaptationError(
+                    "v2 artifact must contain a pure state_dict mapping",
+                    model_path=model_path,
+                )
 
-            incompatible = model.load_state_dict(filtered_state, strict=False)
-            missing_keys = list(getattr(incompatible, "missing_keys", []))
-            unexpected_keys = list(getattr(incompatible, "unexpected_keys", []))
+            state_dict = checkpoint
+            model_state = model.state_dict()
+            missing_keys = [k for k in model_state if k not in state_dict]
+            unexpected_keys = [k for k in state_dict if k not in model_state]
+            skipped_keys = [
+                k
+                for k in model_state
+                if k in state_dict
+                and getattr(state_dict[k], "shape", None) != model_state[k].shape
+            ]
             self.last_load_metadata = {
+                "model_version": "v2",
                 "model_sha256": actual_sha256,
+                "encoding_version": "v2",
+                "graph_mode": spec.graph_mode,
+                "strict_load": True,
                 "skipped_keys": skipped_keys,
                 "missing_keys": missing_keys,
                 "unexpected_keys": unexpected_keys,
             }
-
             if skipped_keys or missing_keys or unexpected_keys:
-                logger.warning(
-                    "Checkpoint key anomalies: skipped_keys=%s missing_keys=%s unexpected_keys=%s",
-                    skipped_keys,
-                    missing_keys,
-                    unexpected_keys,
-                )
-
-            if settings.ENVIRONMENT == "production" and (skipped_keys or missing_keys):
-                logger.error(
-                    "Failing closed on incompatible checkpoint in production: "
-                    "skipped_keys=%s missing_keys=%s",
-                    skipped_keys,
-                    missing_keys,
-                )
                 raise ModelAdaptationError(
                     "Model checkpoint is incompatible with the current model architecture "
-                    f"in production (skipped_keys={skipped_keys}, missing_keys={missing_keys})",
+                    f"(skipped_keys={skipped_keys}, missing_keys={missing_keys}, "
+                    f"unexpected_keys={unexpected_keys})",
                     model_path=model_path,
                 )
-            
-            # 移動到設備並設置為評估模式
+            try:
+                model.load_state_dict(state_dict, strict=True)
+            except Exception as load_error:
+                raise ModelAdaptationError(
+                    f"Strict v2 state_dict load failed: {load_error}",
+                    model_path=model_path,
+                ) from load_error
+
             model.to(device)
             model.eval()
-            
+            self._active_spec = spec
+
             logger.info("Model loaded successfully")
             return model
             
@@ -245,38 +373,55 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
             ValidationError: 序列無法轉換為有效分子圖（HTTP 422）
             DataAdaptationError: 數據處理失敗
         """
+        spec = self.get_active_spec()
         try:
-            # 1. 序列轉整數編碼
-            seq_int = self.aa_to_int(sequence)
-            
-            # 2. 填充或截斷到指定長度
-            if len(seq_int) > seq_length:
-                seq_int = seq_int[:seq_length]
-            else:
-                seq_int = seq_int + [0] * (seq_length - len(seq_int))
-            
+            if spec.version == "v1":
+                # 1. 序列轉整數編碼
+                seq_int = self.aa_to_int(sequence)
+
+                # 2. 填充或截斷到指定長度
+                if len(seq_int) > seq_length:
+                    seq_int = seq_int[:seq_length]
+                else:
+                    seq_int = seq_int + [0] * (seq_length - len(seq_int))
+
+                seq_tensor = torch.tensor(seq_int, dtype=torch.long)
+
+                # 3. 序列轉圖數據
+                from rdkit import Chem
+
+                smiles = self.aa_to_smiles(sequence)
+                mol = Chem.MolFromSmiles(smiles)
+
+                if mol is None:
+                    # 序列無法轉換為有效分子 → 輸入無效，回報 422（而非靜默用空圖預測）
+                    msg = f"Sequence cannot be converted to a valid molecule: '{sequence}'"
+                    logger.warning(msg)
+                    raise ValidationError(
+                        f"Invalid sequence: cannot be converted to a valid molecule. "
+                        f"Sequence: '{sequence}'",
+                        field="sequence"
+                    )
+
+                graph = self.mol_to_graph(mol)
+                return seq_tensor, graph
+
+            normalized = v2_encoding.normalize_sequence(sequence)
+            seq_int = v2_encoding.encode_sequence(
+                normalized, seq_length=seq_length, truncate=False
+            )
             seq_tensor = torch.tensor(seq_int, dtype=torch.long)
-            
-            # 3. 序列轉圖數據
-            from rdkit import Chem
-            
-            smiles = self.aa_to_smiles(sequence)
-            mol = Chem.MolFromSmiles(smiles)
-            
-            if mol is None:
-                # 序列無法轉換為有效分子 → 輸入無效，回報 422（而非靜默用空圖預測）
+            try:
+                graph = v2_encoding.sequence_to_graph(normalized, spec.graph_mode)
+            except ValueError as exc:
                 msg = f"Sequence cannot be converted to a valid molecule: '{sequence}'"
                 logger.warning(msg)
                 raise ValidationError(
                     f"Invalid sequence: cannot be converted to a valid molecule. "
                     f"Sequence: '{sequence}'",
                     field="sequence"
-                )
-            
-            graph = self.mol_to_graph(mol)
-            
+                ) from exc
             return seq_tensor, graph
-            
         except ValidationError:
             raise
         except Exception as e:
@@ -336,14 +481,21 @@ class CoreAdapter(IPredictorCore, IDataProcessor, IModelInfo):
         這是一個薄封裝，確保即使上游函數簽名改變，
         也只需修改這裡。
         """
+        if self.get_active_spec().version == "v2":
+            return v2_encoding.aa_to_indices(sequence)
         return aa_to_int(sequence)
     
     def aa_to_smiles(self, sequence: str) -> str:
         """直接調用上游的 aa_to_smiles 函數"""
+        spec = self.get_active_spec()
+        if spec.version == "v2":
+            return v2_encoding.sequence_smiles(sequence, spec.graph_mode)
         return aa_to_smiles(sequence)
     
     def mol_to_graph(self, mol: Any) -> Data:
         """直接調用上游的 mol_to_graph 函數"""
+        if self.get_active_spec().version == "v2":
+            return v2_encoding.mol_to_graph(mol)
         return mol_to_graph(mol)
     
     # ============================================================

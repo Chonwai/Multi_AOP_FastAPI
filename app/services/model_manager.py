@@ -54,6 +54,9 @@ class ModelManager:
         self._model_path: Optional[Path] = None
         self._loaded_at: Optional[str] = None
         self._model_sha256: Optional[str] = None
+        self._model_version: Optional[str] = None
+        self._encoding_version: Optional[str] = None
+        self._graph_mode: Optional[str] = None
         self._load_lock = threading.RLock()
         self._initialized = True
     
@@ -117,6 +120,15 @@ class ModelManager:
                 # No need for manual checkpoint loading or state_dict filtering
                 
                 self._model_sha256 = metadata.get("model_sha256")
+                self._model_version = metadata.get("model_version") or getattr(
+                    settings, "MODEL_VERSION", "v1"
+                )
+                self._encoding_version = metadata.get("encoding_version") or self._model_version
+                self._graph_mode = metadata.get("graph_mode") or (
+                    "free_aa"
+                    if self._model_version == "v1"
+                    else getattr(settings, "V2_GRAPH_MODE", "free_aa")
+                )
                 self._model = model
                 self._loaded_at = _utc_now_iso()
                 
@@ -128,6 +140,9 @@ class ModelManager:
                 self._device = None
                 self._loaded_at = None
                 self._model_sha256 = None
+                self._model_version = None
+                self._encoding_version = None
+                self._graph_mode = None
                 error_msg = str(e)
                 logger.error(f"Failed to load model: {error_msg}")
                 raise ModelLoadError(
@@ -168,6 +183,36 @@ class ModelManager:
     def get_model_sha256(self) -> Optional[str]:
         """Get the SHA-256 digest of the loaded model (None if unavailable)"""
         return self._model_sha256
+
+    def get_model_version(self) -> str:
+        """Get the active model track (v1/v2), defaulting to the configured track."""
+        return self._model_version or getattr(settings, "MODEL_VERSION", "v1")
+
+    def get_encoding_version(self) -> str:
+        """Get the encoding track bound to the loaded model."""
+        if self._encoding_version:
+            return self._encoding_version
+        return "v2" if self.get_model_version() == "v2" else "v1"
+
+    def get_graph_mode(self) -> str:
+        """Get the molecular graph mode bound to the active track."""
+        if self._graph_mode:
+            return self._graph_mode
+        if self.get_model_version() == "v2":
+            return getattr(settings, "V2_GRAPH_MODE", "free_aa")
+        return "free_aa"
+
+    def get_max_input_length(self) -> int:
+        """Get the maximum accepted sequence length for the active track."""
+        if self.get_model_version() == "v2":
+            return int(getattr(settings, "V2_MAX_INPUT_LENGTH", 200))
+        return int(getattr(settings, "SEQ_LENGTH", 50))
+
+    def get_seq_length(self) -> int:
+        """Get the model input/window length for the active track."""
+        if self.get_model_version() == "v2":
+            return 50
+        return int(getattr(settings, "SEQ_LENGTH", 50))
     
     def reload_model(self, model_path: Optional[str] = None, device: Optional[str] = None) -> torch.nn.Module:
         """
@@ -185,4 +230,7 @@ class ModelManager:
             self._device = None
             self._loaded_at = None
             self._model_sha256 = None
+            self._model_version = None
+            self._encoding_version = None
+            self._graph_mode = None
             return self.load_model(model_path, device)

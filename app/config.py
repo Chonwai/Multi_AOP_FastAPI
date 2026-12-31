@@ -116,6 +116,47 @@ class Settings(BaseSettings):
         le=500,
         description="Maximum batch size for batch prediction endpoint"
     )
+
+    # Persistence (v2.0 history storage; optional so guest mode keeps working)
+    DATABASE_URL: Optional[str] = Field(
+        default=None,
+        description="Postgres connection URL for history persistence (optional)"
+    )
+
+    # Supabase Auth (JWT verification via JWKS; optional so guest mode keeps working)
+    SUPABASE_URL: Optional[str] = Field(
+        default=None,
+        description="Supabase project URL; derives JWKS URL and JWT issuer"
+    )
+    SUPABASE_JWKS_URL: Optional[str] = Field(
+        default=None,
+        description="Explicit JWKS URL for Supabase Auth token verification"
+    )
+    SUPABASE_JWT_ISSUER: Optional[str] = Field(
+        default=None,
+        description="Explicit JWT issuer override (defaults to SUPABASE_URL + /auth/v1)"
+    )
+    SUPABASE_JWT_AUDIENCE: str = Field(
+        default="authenticated",
+        description="Expected JWT audience for Supabase Auth tokens"
+    )
+
+    # In-process rate limiting (single worker; no Redis needed at this stage)
+    RATE_LIMIT_ANON_PER_MINUTE: int = Field(
+        default=30,
+        ge=1,
+        description="Requests per window allowed for anonymous clients"
+    )
+    RATE_LIMIT_AUTHED_PER_MINUTE: int = Field(
+        default=120,
+        ge=1,
+        description="Requests per window allowed for authenticated users"
+    )
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(
+        default=60,
+        ge=1,
+        description="Rate limit window length in seconds"
+    )
     
     # Logging Configuration
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(

@@ -24,6 +24,8 @@ from app.auth.dependencies import OptionalUserDep
 from app.config import settings
 from app.db.session import database_configured, get_optional_db
 from app.services import history as history_service
+from app.services.descriptors import descriptor_metrics, get_descriptor_service
+from app.services.known_dataset import get_known_dataset_hit_index
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -51,6 +53,20 @@ def _model_sha256_for_persistence(model_manager) -> str:
             detail="Persistence unavailable",
         )
     return str(value)
+
+
+def _enrich_prediction_result(
+    result: dict, descriptor_service, known_hit_index
+) -> dict:
+    """Attach computed descriptors and known-dataset provenance to a result."""
+    described = descriptor_service.compute(result["sequence"])
+    return {
+        **result,
+        "sequence": described["sequence"],
+        "is_out_of_domain": described["is_out_of_domain"],
+        "descriptors": descriptor_metrics(described),
+        "known_dataset_hit": known_hit_index.lookup(described["sequence"]),
+    }
 
 
 @router.post(
@@ -86,12 +102,17 @@ def predict_single(
         )
 
     started = time.perf_counter()
-    result = prediction_service.predict_single(request.sequence)
+    raw_result = prediction_service.predict_single(request.sequence)
     elapsed_ms = int(round((time.perf_counter() - started) * 1000))
 
+    result = _enrich_prediction_result(
+        raw_result,
+        get_descriptor_service(),
+        get_known_dataset_hit_index(),
+    )
     model_version = result.get("model_version", settings.MODEL_VERSION)
     sequence = result["sequence"]
-    is_out_of_domain = len(sequence) > 30
+    is_out_of_domain = result["is_out_of_domain"]
 
     run_id: Optional[str] = None
     persisted = False
@@ -128,6 +149,8 @@ def predict_single(
         run_id=run_id,
         persisted=persisted,
         is_out_of_domain=is_out_of_domain,
+        known_dataset_hit=result["known_dataset_hit"],
+        descriptors=result["descriptors"],
     )
 
 
@@ -165,6 +188,13 @@ def predict_batch(
 
     result = prediction_service.predict_batch(request.sequences)
 
+    descriptor_service = get_descriptor_service()
+    known_hit_index = get_known_dataset_hit_index()
+    enriched_results = [
+        _enrich_prediction_result(item, descriptor_service, known_hit_index)
+        for item in result["results"]
+    ]
+
     # Convert results to PredictionResult objects
     prediction_results = [
         PredictionResult(
@@ -174,9 +204,11 @@ def predict_batch(
             confidence=r["confidence"],
             is_aop=r["is_aop"],
             model_version=r.get("model_version", result.get("model_version", settings.MODEL_VERSION)),
-            is_out_of_domain=len(r["sequence"]) > 30,
+            is_out_of_domain=r["is_out_of_domain"],
+            known_dataset_hit=r["known_dataset_hit"],
+            descriptors=r["descriptors"],
         )
-        for r in result["results"]
+        for r in enriched_results
     ]
 
     model_version = result.get("model_version", settings.MODEL_VERSION)
@@ -197,7 +229,7 @@ def predict_batch(
             title=title,
             model_version=str(model_version),
             model_sha256=model_sha256,
-            results=result["results"],
+            results=enriched_results,
             processing_ms=int(
                 round(float(result.get("processing_time_seconds", 0.0)) * 1000)
             ),

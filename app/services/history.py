@@ -30,6 +30,8 @@ from app.models.history import (
     RunItem,
     RunSummary,
 )
+from app.services.descriptors import descriptor_metrics, get_descriptor_service
+from app.services.known_dataset import get_known_dataset_hit_index
 from app.utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -148,6 +150,8 @@ def persist_verified_run(
             detail="Persistence unavailable",
         )
     sequences = [str(result["sequence"]).strip().upper() for result in results]
+    descriptor_service = get_descriptor_service()
+    known_hit_index = get_known_dataset_hit_index()
     run = PredictionRun(
         user_id=user_id,
         client_claim_id=None,
@@ -165,6 +169,13 @@ def persist_verified_run(
         error_message=None,
     )
     for index, (result, sequence) in enumerate(zip(results, sequences)):
+        descriptors = result.get("descriptors")
+        if not isinstance(descriptors, dict) or not descriptors:
+            descriptors = descriptor_metrics(descriptor_service.compute(sequence))
+        if "known_dataset_hit" in result:
+            known_dataset_hit = result["known_dataset_hit"]
+        else:
+            known_dataset_hit = known_hit_index.lookup(sequence)
         run.items.append(
             PredictionItem(
                 seq_index=index,
@@ -175,8 +186,8 @@ def persist_verified_run(
                 is_aop=bool(result["is_aop"]),
                 confidence=str(result["confidence"]),
                 is_out_of_domain=len(sequence) > 30,
-                known_dataset_hit=None,
-                descriptors=None,
+                known_dataset_hit=known_dataset_hit,
+                descriptors=descriptors,
             )
         )
     try:

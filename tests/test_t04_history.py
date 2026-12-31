@@ -207,8 +207,9 @@ def test_authed_single_persists_server_verified(env):
     assert item["is_aop"] is True
     assert item["confidence"] == "high"
     assert item["is_out_of_domain"] is False
-    assert item["known_dataset_hit"] is None
-    assert item["descriptors"] is None
+    assert item["known_dataset_hit"] == "combined:0"
+    assert item["descriptors"]["molecular_weight"] == pytest.approx(192.240)
+    assert item["descriptors"]["aa_counts"]["A"] == 1
 
     detail = env.client.get(
         f"/api/v1/history/{body['run_id']}", headers=env.headers(USER_A)
@@ -299,6 +300,72 @@ def test_authed_batch_persists_items_and_default_title(env):
     assert [item["sequence"] for item in items] == expected_sequences
     assert [item["length"] for item in items] == [2, 4, 31]
     assert [item["is_out_of_domain"] for item in items] == [False, False, True]
+
+
+def test_authed_predictions_persist_descriptors_and_known_hits(env):
+    single = env.client.post(
+        "/api/v1/predict/single",
+        json={"sequence": "DAQ"},
+        headers=env.headers(USER_A),
+    )
+    assert single.status_code == 200, single.text
+    single_body = single.json()
+    assert single_body["persisted"] is True
+    assert single_body["known_dataset_hit"] == "CONFLICT"
+    assert set(single_body["descriptors"]) == {
+        "molecular_weight",
+        "isoelectric_point",
+        "net_charge_ph7_4",
+        "gravy",
+        "aromaticity",
+        "instability_index",
+        "aliphatic_index",
+        "hydrophobic_moment",
+        "aa_counts",
+    }
+    assert single_body["descriptors"]["molecular_weight"] == pytest.approx(332.313)
+
+    single_detail = env.client.get(
+        f"/api/v1/history/{single_body['run_id']}", headers=env.headers(USER_A)
+    )
+    assert single_detail.status_code == 200, single_detail.text
+    single_item = single_detail.json()["items"][0]
+    assert single_item["sequence"] == "DAQ"
+    assert single_item["known_dataset_hit"] == "CONFLICT"
+    assert single_item["descriptors"] == single_body["descriptors"]
+
+    batch_sequences = ["LRGIKNYRVAVL", "THL", "ACDEFGHIKLMNPQRSTVWY"]
+    batch = env.client.post(
+        "/api/v1/predict/batch",
+        json={"sequences": batch_sequences},
+        headers=env.headers(USER_A),
+    )
+    assert batch.status_code == 200, batch.text
+    batch_body = batch.json()
+    assert batch_body["persisted"] is True
+    assert [item["known_dataset_hit"] for item in batch_body["results"]] == [
+        "combined:1",
+        "combined:0",
+        None,
+    ]
+    assert all(
+        isinstance(item["descriptors"], dict) and item["descriptors"]["aa_counts"]
+        for item in batch_body["results"]
+    )
+    batch_detail = env.client.get(
+        f"/api/v1/history/{batch_body['run_id']}", headers=env.headers(USER_A)
+    )
+    assert batch_detail.status_code == 200, batch_detail.text
+    stored_items = batch_detail.json()["items"]
+    assert [item["sequence"] for item in stored_items] == batch_sequences
+    assert [item["known_dataset_hit"] for item in stored_items] == [
+        "combined:1",
+        "combined:0",
+        None,
+    ]
+    assert [item["descriptors"] for item in stored_items] == [
+        item["descriptors"] for item in batch_body["results"]
+    ]
 
 
 def test_authed_batch_custom_title_and_title_validation(env):

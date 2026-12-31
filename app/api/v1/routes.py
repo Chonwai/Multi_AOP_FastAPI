@@ -10,10 +10,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models.request import SinglePredictionRequest, BatchPredictionRequest
+from app.models.request import (
+    SinglePredictionRequest,
+    BatchPredictionRequest,
+    DescriptorRequest,
+)
 from app.models.response import (
     SinglePredictionResponse,
     BatchPredictionResponse,
+    DescriptorsResponse,
+    BenchmarksResponse,
     ModelInfoResponse,
     PredictionResult
 )
@@ -23,6 +29,7 @@ from app.api.v1.history_routes import history_router
 from app.auth.dependencies import OptionalUserDep
 from app.config import settings
 from app.db.session import database_configured, get_optional_db
+from app.services import benchmarks as benchmark_service
 from app.services import history as history_service
 from app.services.descriptors import descriptor_metrics, get_descriptor_service
 from app.services.known_dataset import get_known_dataset_hit_index
@@ -247,6 +254,59 @@ def predict_batch(
         run_id=run_id,
         persisted=persisted,
     )
+
+
+@router.post(
+    "/descriptors",
+    response_model=DescriptorsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Compute physicochemical descriptors",
+    description=(
+        "Compute physicochemical descriptors for 1-100 standard amino-acid "
+        "sequences (2-200 AA each) without loading or invoking PyTorch."
+    ),
+)
+def compute_descriptors(
+    request: DescriptorRequest,
+    _user: OptionalUserDep,
+    _rate_limit=Depends(rate_limit_optional),
+) -> DescriptorsResponse:
+    descriptor_service = get_descriptor_service()
+    try:
+        results = [
+            descriptor_service.compute(sequence)
+            for sequence in request.sequences
+        ]
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    return DescriptorsResponse(total=len(results), results=results)
+
+
+@router.get(
+    "/benchmarks",
+    response_model=BenchmarksResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get benchmark results",
+    description=(
+        "Return unified benchmark rows from result_Sep12_mean.csv and "
+        "seq_model_mean.csv plus dataset dedup/conflict transparency."
+    ),
+)
+def get_benchmarks() -> BenchmarksResponse:
+    try:
+        payload = benchmark_service.build_benchmarks_response()
+    except benchmark_service.BenchmarkDataError as exc:
+        logger.error(
+            "Benchmark data unavailable: %s", type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Benchmark data temporarily unavailable",
+        ) from exc
+    return BenchmarksResponse(**payload)
 
 
 @router.get(

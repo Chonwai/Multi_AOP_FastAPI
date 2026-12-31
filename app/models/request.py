@@ -112,3 +112,32 @@ class BatchPredictionRequest(BaseModel):
             }
         }
     }
+
+
+class DescriptorRequest(BaseModel):
+    """Request model for physicochemical descriptors (no model inference)."""
+
+    sequences: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="One to 100 amino-acid sequences (2-200 AA each)",
+    )
+
+    @field_validator("sequences")
+    @classmethod
+    def validate_sequences(cls, v: List[str]) -> List[str]:
+        is_valid, error_msg, normalized = validators.validate_sequences(
+            v,
+            max_length=200,
+            max_batch_size=100,
+        )
+        if not is_valid:
+            raise ValueError(error_msg)
+        return normalized
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {"sequences": ["WL", "ACDEFGHIKLMNPQRSTVWY"]}
+        }
+    }

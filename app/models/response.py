@@ -153,6 +153,120 @@ class BatchPredictionResponse(BaseModel):
     }
 
 
+class DescriptorResult(BaseModel):
+    """Physicochemical descriptors for one normalized sequence."""
+
+    sequence: str = Field(..., description="Normalized amino acid sequence")
+    length: int = Field(..., ge=2, le=200, description="Sequence length in amino acids")
+    is_out_of_domain: bool = Field(
+        ..., description="True when length exceeds the 30-AA training range"
+    )
+    molecular_weight: float = Field(..., description="Average molecular weight (Da)")
+    isoelectric_point: float = Field(..., description="Isoelectric point (pH units)")
+    net_charge_ph7_4: float = Field(
+        ..., description="Net charge at pH 7.4 (elementary charge)"
+    )
+    gravy: float = Field(
+        ..., description="Kyte-Doolittle GRAVY (dimensionless hydropathy)"
+    )
+    aromaticity: float = Field(
+        ..., ge=0.0, le=1.0, description="Fraction of F/W/Y residues"
+    )
+    instability_index: float = Field(
+        ..., description="Guruprasad instability index (dimensionless)"
+    )
+    aliphatic_index: float = Field(
+        ..., description="Ikai aliphatic index (dimensionless)"
+    )
+    hydrophobic_moment: float = Field(
+        ...,
+        description="Eisenberg alpha-helix hydrophobic moment (dimensionless)",
+    )
+    aa_counts: Dict[str, int] = Field(
+        ..., description="Counts for all 20 standard amino acids"
+    )
+
+
+class DescriptorsResponse(BaseModel):
+    """Response model for POST /api/v1/descriptors."""
+
+    total: int = Field(..., ge=0, description="Number of sequences processed")
+    results: List[DescriptorResult] = Field(
+        ..., description="Descriptors in input order"
+    )
+
+
+class BenchmarkRecord(BaseModel):
+    """One normalized benchmark row from either result CSV."""
+
+    source: str = Field(..., description="Result CSV identifier")
+    dataset: str = Field(..., description="Evaluation dataset")
+    model: str = Field(..., description="Model or comparator name")
+    accuracy: float = Field(..., description="Unified accuracy (accuracy or acc column)")
+    precision: float = Field(..., description="Precision")
+    sensitivity: float = Field(..., description="Sensitivity / recall")
+    specificity: Optional[float] = Field(
+        default=None, description="Specificity, or null when unavailable"
+    )
+    mcc: float = Field(..., description="Matthews correlation coefficient")
+
+
+class BenchmarkDatasetSummary(BaseModel):
+    """Dataset-size, duplicate and conflict transparency from manifest.json."""
+
+    raw_rows: int = Field(..., description="Rows in combined_data.csv")
+    unique_sequences: int = Field(..., description="Unique normalized sequences")
+    duplicate_rows: int = Field(..., description="Rows removed by exact sequence dedup")
+    multi_row_sequences: int = Field(..., description="Sequences appearing more than once")
+    conflicting_sequences: int = Field(..., description="Sequences carrying both labels")
+    conflicting_rows: int = Field(..., description="Rows belonging to conflicting sequences")
+    pure_sequences: int = Field(..., description="Sequences with one consistent label")
+    clean_rows: int = Field(..., description="Rows retained in the clean v2 set")
+    clean_positive: int = Field(..., description="Positive rows in the clean v2 set")
+    clean_negative: int = Field(..., description="Negative rows in the clean v2 set")
+    conflict_policy: str = Field(..., description="Policy used to resolve conflicts")
+    source_counts: Dict[str, int] = Field(..., description="Rows by original source")
+
+
+class BenchmarkExternalValidation(BaseModel):
+    """Metadata for the external all-positive recall-only evaluation set."""
+
+    rows: int = Field(..., description="External rows")
+    positive: int = Field(..., description="External positives")
+    unique_sequences: int = Field(..., description="Unique external sequences")
+    recall_only: bool = Field(..., description="True when external labels are all positive")
+    recall_only_reason: str = Field(..., description="Why only recall is meaningful")
+    overlap_with_combined: int = Field(..., description="Overlap with combined data")
+    le50: int = Field(..., description="External sequences at most 50 AA")
+    gt50: int = Field(..., description="External sequences longer than 50 AA")
+    length_min: int = Field(..., description="Shortest external sequence")
+    length_max: int = Field(..., description="Longest external sequence")
+
+
+class BenchmarkSource(BaseModel):
+    """Provenance and normalization metadata for one benchmark CSV."""
+
+    source: str = Field(..., description="Result CSV identifier")
+    file: str = Field(..., description="Project-relative CSV path")
+    rows: int = Field(..., description="Rows loaded from this file")
+    accuracy_column: str = Field(..., description="Original accuracy column name")
+    specificity_available: bool = Field(
+        ..., description="Whether the source file has a specificity column"
+    )
+
+
+class BenchmarksResponse(BaseModel):
+    """Response model for GET /api/v1/benchmarks."""
+
+    benchmarks: List[BenchmarkRecord] = Field(
+        ..., description="Unified benchmark rows from both CSV files"
+    )
+    dataset_summary: BenchmarkDatasetSummary
+    external_validation: BenchmarkExternalValidation
+    sources: List[BenchmarkSource]
+    notes: List[str] = Field(..., description="Transparency notes")
+
+
 class ModelInfoResponse(BaseModel):
     """
     Response model for model information endpoint
